@@ -3,22 +3,26 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Application.Resources>
     <!-- Palette -->
-    <SolidColorBrush x:Key="WindowBg" Color="#0E1116"/>
-    <SolidColorBrush x:Key="PanelBg" Color="#171B22"/>
-    <SolidColorBrush x:Key="PanelBgElevated" Color="#1E2430"/>
-    <SolidColorBrush x:Key="Accent" Color="#FFCC00"/>
+    <SolidColorBrush x:Key="WindowBg" Color="#0B0E13"/>
+    <SolidColorBrush x:Key="PanelBg" Color="#151A22"/>
+    <SolidColorBrush x:Key="PanelBgElevated" Color="#1C2230"/>
+    <Color x:Key="AccentColor">#FFCC00</Color>
+    <SolidColorBrush x:Key="Accent" Color="{DynamicResource AccentColor}"/>
     <SolidColorBrush x:Key="AccentSoft" Color="#33FFCC00"/>
+    <SolidColorBrush x:Key="AccentHover" Color="#FFD633"/>
     <SolidColorBrush x:Key="TextMain" Color="#F3F4F6"/>
     <SolidColorBrush x:Key="TextMuted" Color="#9AA3B2"/>
     <SolidColorBrush x:Key="TextDim" Color="#6B7380"/>
     <SolidColorBrush x:Key="BorderSubtle" Color="#2A3140"/>
     <SolidColorBrush x:Key="Success" Color="#6BCB8A"/>
     <SolidColorBrush x:Key="Danger" Color="#E57373"/>
+    <SolidColorBrush x:Key="ProgressTrack" Color="#2A3140"/>
+    <SolidColorBrush x:Key="ProgressFill" Color="{DynamicResource AccentColor}"/>
 
     <!-- Primary accent button -->
     <Style x:Key="AccentButton" TargetType="Button">
       <Setter Property="Foreground" Value="#111318"/>
-      <Setter Property="Background" Value="#FFCC00"/>
+      <Setter Property="Background" Value="{DynamicResource Accent}"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Padding" Value="16,10"/>
       <Setter Property="Margin" Value="4"/>
@@ -28,18 +32,18 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd"
-                    Background="{TemplateBinding Background}"
-                    CornerRadius="10"
-                    Padding="{TemplateBinding Padding}">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="12" ShadowDepth="0" Color="{DynamicResource AccentColor}" Opacity="0.25"/>
+              </Border.Effect>
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#FFD633"/>
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHover}"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#E6B800"/>
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
@@ -68,7 +72,7 @@
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="10"
+                    CornerRadius="12"
                     Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
@@ -80,35 +84,94 @@
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="#151A22"/>
               </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
 
-    <!-- Default buttons use accent style -->
-    <Style TargetType="Button" BasedOn="{StaticResource AccentButton}"/>
-
-    <!-- Checkbox -->
-    <Style TargetType="CheckBox">
-      <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FontSize" Value="13"/>
+    <!-- Icon-only round button -->
+    <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+      <Setter Property="Width" Value="44"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="Margin" Value="6,0"/>
     </Style>
 
-    <!-- Section label -->
     <Style x:Key="SectionLabel" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{StaticResource Accent}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Foreground" Value="#6B7380"/>
       <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Typography.Capitals" Value="AllSmallCaps"/>
     </Style>
 
-    <!-- Status chip -->
     <Style x:Key="StatusChip" TargetType="Border">
       <Setter Property="Background" Value="#1E2430"/>
       <Setter Property="CornerRadius" Value="8"/>
       <Setter Property="Padding" Value="10,6"/>
-      <Setter Property="Margin" Value="0,4,0,0"/>
+      <Setter Property="Margin" Value="0,6,0,0"/>
+      <Setter Property="BorderBrush" Value="#2A3140"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+
+    <!-- Modern checkbox as toggle-like -->
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#F3F4F6"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,4,0,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal">
+              <Border x:Name="Box" Width="40" Height="22" CornerRadius="11" Background="#2A3140" BorderBrush="#3A4354" BorderThickness="1">
+                <Ellipse x:Name="Dot" Width="16" Height="16" Fill="#9AA3B2" HorizontalAlignment="Left" Margin="3,0,0,0" VerticalAlignment="Center"/>
+              </Border>
+              <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Dot" Property="Fill" Value="#111318"/>
+                <Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="Dot" Property="Margin" Value="0,0,3,0"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="Opacity" Value="0.9"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Dark scrollbar -->
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+
+    <Style TargetType="TextBox">
+      <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource AccentSoft}"/>
+    </Style>
+
+    <!-- Card style -->
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="{StaticResource PanelBg}"/>
+      <Setter Property="CornerRadius" Value="18"/>
+      <Setter Property="BorderBrush" Value="{StaticResource BorderSubtle}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Effect">
+        <Setter.Value>
+          <DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Color="#000000" Opacity="0.35"/>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Application.Resources>
 </Application>

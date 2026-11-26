@@ -27,12 +27,12 @@
         <ColumnDefinition Width="Auto"/>
         <ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
-      <Border Width="4" Background="#FFCC00" CornerRadius="2" Margin="0,0,14,0" VerticalAlignment="Stretch"/>
+      <Border Width="4" Background="{DynamicResource Accent}" CornerRadius="2" Margin="0,0,14,0" VerticalAlignment="Stretch"/>
       <StackPanel Grid.Column="1">
         <TextBlock Text="СЕЙЧАС ИГРАЕТ"
                    FontSize="10"
                    FontWeight="Bold"
-                   Foreground="#FFCC00"
+                   Foreground="{DynamicResource Accent}"
                    Margin="0,0,0,6"/>
         <TextBlock x:Name="TitleText"
                    Text="Трек"

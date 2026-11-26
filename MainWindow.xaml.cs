@@ -1,5 +1,12 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Microsoft.Win32;
+using YandexMusicController.Models;
 using YandexMusicController.Services;
 
 namespace YandexMusicController;
@@ -11,47 +18,223 @@ public partial class MainWindow : Window
     private readonly HistoryService _history = new();
     private readonly TrayService _tray;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
+
     private string _activeIdentity = "";
     private long _activeTrackId;
+    private long _activeSessionId;
     private DateTime _lastSampleUtc;
+    private DateTime _lastAnalyticsRefreshUtc;
+    private DateTime _lastHistoryRefreshUtc;
+    private MiniPlayerWindow? _miniPlayer;
+    private int _calendarYear = DateTime.UtcNow.Year;
+    private int _calendarMonth = DateTime.UtcNow.Month;
     private bool _wasPlaying;
     private bool _allowClose;
     private bool _updatingStartup;
-    private string _historySort = "recent";
+    private bool _updatingSettings;
+    private string _historySort = "time";
+    private string _currentTitle = "";
+    private string _currentArtist = "";
+    private readonly List<(ScaleTransform Transform, DoubleAnimation Animation)> _visualizerBars = new();
+    private bool _visualizerRunning;
+    private bool _isSeeking;
+    private bool _cleanedUp;
 
     public MainWindow()
     {
         InitializeComponent();
+        InitializeVisualizer();
+        SizeChanged += (_, _) => UpdateProgressWidths();
+        LocationChanged += (_, _) => { /* saved on close */ };
         _hotkeys = new HotkeyService(this);
-        MediaCommands.PreviousHandler = _media.PreviousAsync;
-        MediaCommands.NextHandler = _media.NextAsync;
-        MediaCommands.ToggleHandler = _media.TogglePlayPauseAsync;
+
+        YandexMusicController.Services.MediaCommands.PreviousHandler = _media.PreviousAsync;
+        YandexMusicController.Services.MediaCommands.NextHandler = _media.NextAsync;
+        YandexMusicController.Services.MediaCommands.ToggleHandler = _media.TogglePlayPauseAsync;
+        YandexMusicController.Services.MediaCommands.VolumeUpHandler = _media.VolumeUpAsync;
+        YandexMusicController.Services.MediaCommands.VolumeDownHandler = _media.VolumeDownAsync;
+        YandexMusicController.Services.MediaCommands.ShuffleHandler = _media.ToggleShuffleAsync;
+        YandexMusicController.Services.MediaCommands.RepeatHandler = _media.CycleRepeatAsync;
+        YandexMusicController.Services.MediaCommands.ShowHideHandler = ToggleShowHide;
+
         _tray = new TrayService(
-            show: () => Dispatcher.Invoke(() => { Show(); WindowState = WindowState.Normal; Activate(); }),
+            show: () => Dispatcher.Invoke(ShowFromTray),
             exit: () => Dispatcher.Invoke(ForceExit),
             history: () => Dispatcher.Invoke(() => _ = ShowHistoryViewAsync()),
-            previous: () => _ = Dispatcher.InvokeAsync(MediaCommands.Previous),
-            next: () => _ = Dispatcher.InvokeAsync(MediaCommands.Next),
-            toggle: () => _ = Dispatcher.InvokeAsync(MediaCommands.Toggle));
+            previous: () => _ = Dispatcher.InvokeAsync(YandexMusicController.Services.MediaCommands.Previous),
+            next: () => _ = Dispatcher.InvokeAsync(YandexMusicController.Services.MediaCommands.Next),
+            toggle: () => _ = Dispatcher.InvokeAsync(YandexMusicController.Services.MediaCommands.Toggle),
+            copyTrack: () => Dispatcher.Invoke(CopyCurrentTrack));
 
         Loaded += async (_, _) =>
         {
-            _updatingStartup = true;
-            StartupCheck.IsChecked = StartupService.IsEnabled();
-            _updatingStartup = false;
+            try
+            {
+                LogService.Info("App started");
+                RestoreWindowBounds();
+                ApplyWindowChrome();
 
-            _hotkeys.Register();
-            HotkeyStatus.Text = _hotkeys.Status;
+                _updatingStartup = true;
+                StartupCheck.IsChecked = StartupService.IsEnabled();
+                _updatingStartup = false;
 
-            _media.MediaChanged += OnMediaChanged;
-            await _media.InitializeAsync();
-            MediaSourceStatus.Text = _media.Status;
-            await RefreshTrackAsync();
-            _media.StartPolling();
+                LoadSettingsIntoUi();
+                ThemeService.ApplyAccent(SettingsService.Current.AccentTheme);
+                ApplyUiScale(SettingsService.Current.UiScale);
 
-            if (Environment.GetCommandLineArgs().Any(a => a.Equals("--background", StringComparison.OrdinalIgnoreCase)))
-                Hide();
+                _hotkeys.Register();
+                HotkeyStatus.Text = _hotkeys.Status;
+                RefreshHotkeySideLabels();
+
+                _media.MediaChanged += OnMediaChanged;
+                await _media.InitializeAsync();
+                MediaSourceStatus.Text = _media.Status;
+                await RefreshTrackAsync();
+                _media.StartPolling();
+                UpdateStatisticsCoverageHint();
+
+                if (Environment.GetCommandLineArgs().Any(a => a.Equals("--background", StringComparison.OrdinalIgnoreCase)))
+                    Hide();
+
+                UpdateStatus.Text = "Автономный режим · данные хранятся на этом компьютере";
+            }
+            catch (Exception ex)
+            {
+                LogService.Error("Startup failed", ex);
+                FooterStatus.Text = "Ошибка запуска: " + ex.Message;
+            }
         };
+    }
+
+    private void ToggleShowHide()
+    {
+        if (IsVisible && WindowState != WindowState.Minimized)
+            Hide();
+        else
+            ShowFromTray();
+    }
+
+    private void ShowFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void RestoreWindowBounds()
+    {
+        var s = SettingsService.Current;
+        if (s.WindowWidth is > 400 and < 4000) Width = s.WindowWidth.Value;
+        if (s.WindowHeight is > 200 and < 3000) Height = s.WindowHeight.Value;
+        if (s.WindowLeft is not null && s.WindowTop is not null)
+        {
+            Left = s.WindowLeft.Value;
+            Top = s.WindowTop.Value;
+            // Keep on screen
+            var wa = SystemParameters.WorkArea;
+            if (Left > wa.Right - 80) Left = wa.Left + 40;
+            if (Top > wa.Bottom - 80) Top = wa.Top + 40;
+            if (Left + Width < wa.Left + 40) Left = wa.Left + 40;
+            if (Top + Height < wa.Top + 40) Top = wa.Top + 40;
+        }
+    }
+
+    private void SaveWindowBounds()
+    {
+        var s = SettingsService.Current;
+        if (WindowState == WindowState.Normal)
+        {
+            s.WindowLeft = Left;
+            s.WindowTop = Top;
+            s.WindowWidth = Width;
+            s.WindowHeight = Height;
+            SettingsService.Save(s);
+        }
+    }
+
+    private void ApplyWindowChrome()
+    {
+        Topmost = SettingsService.Current.AlwaysOnTop;
+    }
+
+    private void ApplyUiScale(double scale)
+    {
+        scale = Math.Clamp(scale, 0.85, 1.5);
+        if (Content is FrameworkElement root)
+            root.LayoutTransform = Math.Abs(scale - 1.0) < 0.01
+                ? Transform.Identity
+                : new ScaleTransform(scale, scale);
+    }
+
+    private void RefreshHotkeySideLabels()
+    {
+        var s = SettingsService.Current;
+        HotkeySidePrevNext.Text = $"{s.HotkeyPrevious} / {s.HotkeyNext}";
+        HotkeySideToggle.Text = s.HotkeyToggle;
+        HotkeySideVol.Text = $"{s.HotkeyVolumeUp} / {s.HotkeyVolumeDown}";
+        if (HotkeySideShowHide is not null)
+            HotkeySideShowHide.Text = s.HotkeyShowHide;
+    }
+
+    private void LoadSettingsIntoUi()
+    {
+        _updatingSettings = true;
+        try
+        {
+            var s = SettingsService.Current;
+            CloseToTrayCheck.IsChecked = s.CloseToTray;
+            ToastCheck.IsChecked = s.ShowToastOnTrackChange;
+            BalloonCheck.IsChecked = s.ShowBalloonOnTrackChange;
+            FullscreenSuppressCheck.IsChecked = s.SuppressNotificationsWhenFullscreen;
+            AlwaysOnTopCheck.IsChecked = s.AlwaysOnTop;
+            HotkeyPrevBox.Text = s.HotkeyPrevious;
+            HotkeyNextBox.Text = s.HotkeyNext;
+            HotkeyToggleBox.Text = s.HotkeyToggle;
+            HotkeyVolUpBox.Text = s.HotkeyVolumeUp;
+            HotkeyVolDownBox.Text = s.HotkeyVolumeDown;
+            HotkeyShowHideBox.Text = s.HotkeyShowHide;
+            ThemeCombo.SelectedIndex = s.AccentTheme.ToLowerInvariant() switch
+            {
+                "blue" => 1,
+                "pink" => 2,
+                "green" => 3,
+                _ => 0
+            };
+            ScaleCombo.SelectedIndex = s.UiScale switch
+            {
+                <= 0.9 => 0,
+                >= 1.2 => 2,
+                _ => 1
+            };
+        }
+        finally { _updatingSettings = false; }
+    }
+
+    private void SaveSettingsFromUi()
+    {
+        if (_updatingSettings) return;
+        var s = SettingsService.Current;
+        s.CloseToTray = CloseToTrayCheck.IsChecked == true;
+        s.ShowToastOnTrackChange = ToastCheck.IsChecked == true;
+        s.ShowBalloonOnTrackChange = BalloonCheck.IsChecked == true;
+        s.SuppressNotificationsWhenFullscreen = FullscreenSuppressCheck.IsChecked == true;
+        s.AlwaysOnTop = AlwaysOnTopCheck.IsChecked == true;
+        s.HotkeyPrevious = string.IsNullOrWhiteSpace(HotkeyPrevBox.Text) ? "Ctrl+Alt+Left" : HotkeyPrevBox.Text.Trim();
+        s.HotkeyNext = string.IsNullOrWhiteSpace(HotkeyNextBox.Text) ? "Ctrl+Alt+Right" : HotkeyNextBox.Text.Trim();
+        s.HotkeyToggle = string.IsNullOrWhiteSpace(HotkeyToggleBox.Text) ? "Ctrl+Alt+Space" : HotkeyToggleBox.Text.Trim();
+        s.HotkeyVolumeUp = string.IsNullOrWhiteSpace(HotkeyVolUpBox.Text) ? "Ctrl+Alt+Up" : HotkeyVolUpBox.Text.Trim();
+        s.HotkeyVolumeDown = string.IsNullOrWhiteSpace(HotkeyVolDownBox.Text) ? "Ctrl+Alt+Down" : HotkeyVolDownBox.Text.Trim();
+        s.HotkeyShowHide = string.IsNullOrWhiteSpace(HotkeyShowHideBox.Text) ? "Ctrl+Alt+M" : HotkeyShowHideBox.Text.Trim();
+        s.AccentTheme = ThemeCombo.SelectedIndex switch { 1 => "blue", 2 => "pink", 3 => "green", _ => "yellow" };
+        s.UiScale = ScaleCombo.SelectedIndex switch { 0 => 0.9, 2 => 1.25, _ => 1.0 };
+        SettingsService.Save(s);
+        ThemeService.ApplyAccent(s.AccentTheme);
+        ApplyUiScale(s.UiScale);
+        ApplyWindowChrome();
+        _hotkeys.Register();
+        HotkeyStatus.Text = _hotkeys.Status;
+        RefreshHotkeySideLabels();
+        FooterStatus.Text = "Настройки сохранены · " + DateTime.Now.ToString("HH:mm:ss");
     }
 
     private async void OnMediaChanged(object? sender, EventArgs e)
@@ -66,103 +249,571 @@ public partial class MainWindow : Window
         {
             var info = await _media.GetCurrentTrackAsync();
             var now = DateTime.UtcNow;
-            var identity = info is null ? "" : $"{info.SourceAppId}|{info.Title}|{info.Artist}";
+            // Ignore half-populated GSMTC metadata: it must not be attributed to the previous track.
+            var metadataIncomplete = info is not null && string.IsNullOrWhiteSpace(info.Title);
+            var identity = info is null || metadataIncomplete
+                ? ""
+                : $"{info.SourceAppId}|{info.Title}|{info.Artist}";
+            var trackChanged = identity.Length > 0 && identity != _activeIdentity;
 
-            // Accumulate listening time for the currently active unique track.
-            if (_wasPlaying && _activeTrackId > 0)
+            if (_wasPlaying && _activeTrackId > 0 && _activeSessionId > 0)
             {
                 var elapsed = (int)Math.Clamp((now - _lastSampleUtc).TotalSeconds, 0, 10);
-                if (elapsed > 0) await _history.AddListeningTimeAsync(_activeTrackId, elapsed);
+                if (elapsed > 0)
+                    await _history.AddSessionListeningTimeAsync(_activeSessionId, _activeTrackId, elapsed, _lastSampleUtc);
             }
 
-            if (identity.Length > 0 && identity != _activeIdentity && !string.IsNullOrWhiteSpace(info!.Title))
+            if (trackChanged)
             {
+                if (_activeSessionId > 0)
+                {
+                    await _history.EndListeningSessionAsync(_activeSessionId, now);
+                    _activeSessionId = 0;
+                }
                 _activeIdentity = identity;
-                // One row per Title+Artist: find or create, bump play count.
-                _activeTrackId = await _history.TouchTrackAsync(info.Title, info.Artist, now);
-                // Always try hard overlay + native Windows toast.
-                ToastWindow.ShowTrack(info.Title, info.Artist);
-                TrackNotify.Show(info.Title, info.Artist);
+                _activeTrackId = await _history.TouchTrackAsync(info!.Title, info.Artist, now);
+                _currentTitle = info.Title;
+                _currentArtist = info.Artist;
 
-                // Keep history grid fresh if the user is looking at it.
+                var settings = SettingsService.Current;
+                var suppress = settings.SuppressNotificationsWhenFullscreen && FullscreenDetect.IsForegroundFullscreen();
+                if (!suppress)
+                {
+                    if (settings.ShowToastOnTrackChange)
+                        ToastWindow.ShowTrack(info.Title, info.Artist);
+                    if (settings.ShowBalloonOnTrackChange)
+                        _tray.ShowTrack(info.Title, info.Artist);
+                }
+
+                AnimateTrackChange();
                 if (HistoryView.Visibility == Visibility.Visible)
+                {
                     await LoadHistoryAsync();
+                    _lastHistoryRefreshUtc = now;
+                }
+                if (StatisticsView.Visibility == Visibility.Visible)
+                {
+                    await LoadStatisticsAsync();
+                    _lastAnalyticsRefreshUtc = now;
+                }
             }
             else if (identity.Length == 0)
             {
-                _activeIdentity = "";
-                _activeTrackId = 0;
+                if (_activeSessionId > 0)
+                {
+                    await _history.EndListeningSessionAsync(_activeSessionId, now);
+                    _activeSessionId = 0;
+                }
+                _wasPlaying = false;
+                _currentTitle = "";
+                _currentArtist = "";
+
+                // A transient empty title is not a new track. Keep its identity/ID so
+                // the same song does not get counted twice when GSMTC metadata returns.
+                if (info is null)
+                {
+                    _activeIdentity = "";
+                    _activeTrackId = 0;
+                }
+            }
+            else if (info is not null)
+            {
+                _currentTitle = info.Title;
+                _currentArtist = info.Artist;
             }
 
-            _wasPlaying = info?.IsPlaying == true;
+            var isPlaying = info?.IsPlaying == true && !metadataIncomplete;
+            if (isPlaying && identity.Length > 0 && _activeTrackId > 0 && _activeSessionId == 0)
+                _activeSessionId = await _history.StartListeningSessionAsync(_activeTrackId, now);
+            else if (!isPlaying && _activeSessionId > 0)
+            {
+                await _history.EndListeningSessionAsync(_activeSessionId, now);
+                _activeSessionId = 0;
+            }
+
+            _wasPlaying = isPlaying;
             _lastSampleUtc = now;
             MediaSourceStatus.Text = _media.Status;
-            if (info is null)
+            ApplyTrackToUi(metadataIncomplete ? null : info);
+
+            // Keep the visible history and analytics screens current without requiring manual refresh.
+            if (HistoryView.Visibility == Visibility.Visible &&
+                now - _lastHistoryRefreshUtc >= TimeSpan.FromSeconds(15))
             {
-                TrackTitle.Text = "Нет активного медиасеанса";
-                TrackArtist.Text = "Запустите Яндекс Музыку и начните воспроизведение";
-                PlaybackStatus.Text = "Ожидание медиасеанса";
-                return;
+                _lastHistoryRefreshUtc = now;
+                await LoadHistoryAsync();
             }
 
-            TrackTitle.Text = string.IsNullOrWhiteSpace(info.Title) ? "Неизвестный трек" : info.Title;
-            TrackArtist.Text = string.IsNullOrWhiteSpace(info.Artist) ? "Исполнитель не указан" : info.Artist;
-            PlaybackStatus.Text = info.IsPlaying ? "▶ Воспроизводится" : "Ⅱ На паузе";
-            FooterStatus.Text = "Обновлено " + DateTime.Now.ToString("HH:mm:ss");
+            if (StatisticsView.Visibility == Visibility.Visible &&
+                now - _lastAnalyticsRefreshUtc >= TimeSpan.FromSeconds(15))
+            {
+                _lastAnalyticsRefreshUtc = now;
+                await LoadStatisticsAsync();
+            }
         }
-        catch (Exception ex) { FooterStatus.Text = "Ошибка обновления: " + ex.Message; }
+        catch (Exception ex)
+        {
+            LogService.Error("RefreshTrack failed", ex);
+            FooterStatus.Text = "Ошибка обновления: " + ex.Message;
+        }
         finally { _refreshLock.Release(); }
     }
 
-    // --- Navigation ---
+    private void ApplyTrackToUi(TrackInfo? info)
+    {
+        SetVisualizerPlaying(info?.IsPlaying == true);
+        if (info is null)
+        {
+            TrackTitle.Text = "Нет активного медиасеанса";
+            TrackArtist.Text = "Запустите Яндекс Музыку и начните воспроизведение";
+            PlaybackStatus.Text = "Ожидание медиасеанса";
+            PlayingDot.Opacity = 0;
+            PlayPauseBtn.Content = "▶";
+            CoverArt.Source = null;
+            SetProgress(0, "0:00", "--:--");
+            ShuffleBtn.Opacity = 0.45;
+            RepeatBtn.Opacity = 0.45;
+            _tray.UpdateTooltip("", "", false);
+            _miniPlayer?.UpdateTrack(null);
+            return;
+        }
+
+        TrackTitle.Text = string.IsNullOrWhiteSpace(info.Title) ? "Неизвестный трек" : info.Title;
+        TrackArtist.Text = string.IsNullOrWhiteSpace(info.Artist) ? "Исполнитель не указан" : info.Artist;
+
+        if (info.IsPlaying)
+        {
+            PlaybackStatus.Text = "▶ Воспроизводится";
+            PlayingDot.Opacity = 1;
+            PlayPauseBtn.Content = "⏸";
+        }
+        else
+        {
+            PlaybackStatus.Text = "Ⅱ На паузе";
+            PlayingDot.Opacity = 0.35;
+            PlayPauseBtn.Content = "▶";
+        }
+
+        CoverArt.Source = info.Thumbnail;
+
+        ShuffleBtn.Opacity = info.ShuffleActive == true ? 1.0 : 0.45;
+        RepeatBtn.Opacity = string.IsNullOrEmpty(info.RepeatMode) || info.RepeatMode == "None" ? 0.45 : 1.0;
+        RepeatBtn.ToolTip = "Повтор: " + (info.RepeatMode ?? "None");
+
+        SetProgress(info.ProgressPercent, info.PositionText, info.DurationText);
+        FooterStatus.Text = "Обновлено " + DateTime.Now.ToString("HH:mm:ss");
+        _tray.UpdateTooltip(info.Title, info.Artist, info.IsPlaying);
+        _miniPlayer?.UpdateTrack(info);
+    }
+
+    private void InitializeVisualizer()
+    {
+        if (VisualizerHost is null || _visualizerBars.Count > 0) return;
+        for (var i = 0; i < 24; i++)
+        {
+            var transform = new ScaleTransform(1, 0.14);
+            var bar = new Border
+            {
+                Width = 4,
+                Height = 18,
+                Margin = new Thickness(2, 0, 2, 0),
+                CornerRadius = new CornerRadius(2),
+                VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
+                RenderTransform = transform,
+                Opacity = 0.82
+            };
+            var target = 0.35 + ((i * 7) % 9) / 12.0;
+            var animation = new DoubleAnimation
+            {
+                From = 0.12,
+                To = target,
+                Duration = TimeSpan.FromMilliseconds(260 + (i % 5) * 95),
+                BeginTime = TimeSpan.FromMilliseconds(i * 38),
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+            bar.SetResourceReference(Border.BackgroundProperty, "Accent");
+            VisualizerHost.Children.Add(bar);
+            _visualizerBars.Add((transform, animation));
+        }
+    }
+
+    private void SetVisualizerPlaying(bool playing)
+    {
+        if (_visualizerRunning == playing) return;
+        _visualizerRunning = playing;
+        foreach (var item in _visualizerBars)
+        {
+            if (playing)
+                item.Transform.BeginAnimation(ScaleTransform.ScaleYProperty, item.Animation, HandoffBehavior.SnapshotAndReplace);
+            else
+            {
+                item.Transform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                item.Transform.ScaleY = 0.14;
+            }
+        }
+    }
+
+    private void SetProgress(double percent, string pos, string dur)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        PositionText.Text = pos;
+        DurationText.Text = dur;
+        if (!_isSeeking) ProgressSlider.Value = percent;
+        UpdateProgressWidths();
+    }
+
+    private void UpdateProgressWidths()
+    {
+        var percent = ProgressSlider.Value;
+        if (ProgressSlider.ActualWidth > 0)
+            ProgressFill.Width = ProgressSlider.ActualWidth * (percent / 100.0);
+    }
+
+    private void AnimateTrackChange()
+    {
+        try
+        {
+            if (Resources["TrackFadeIn"] is System.Windows.Media.Animation.Storyboard sb)
+                sb.Begin();
+        }
+        catch { }
+    }
+
+    private void ProgressSlider_BeginSeek(object sender, MouseButtonEventArgs e) => _isSeeking = true;
+
+    private async void ProgressSlider_Seek(object sender, MouseButtonEventArgs e)
+    {
+        try
+        {
+            await _media.SeekAsync(ProgressSlider.Value / 100.0);
+            await RefreshTrackAsync();
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn("Seek failed: " + ex.Message);
+            FooterStatus.Text = "Не удалось перемотать трек: " + ex.Message;
+        }
+        finally { _isSeeking = false; }
+    }
+
+    private void CopyCurrentTrack()
+    {
+        var text = string.IsNullOrWhiteSpace(_currentTitle) ? ""
+            : string.IsNullOrWhiteSpace(_currentArtist) ? _currentTitle : $"{_currentArtist} — {_currentTitle}";
+        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            System.Windows.Clipboard.SetText(text);
+            FooterStatus.Text = "Скопировано: " + text;
+        }
+        catch { }
+    }
+
+    private async void MiniPlayer_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _miniPlayer ??= new MiniPlayerWindow(
+                _media.PreviousAsync, _media.TogglePlayPauseAsync, _media.NextAsync,
+                () => MiniPlayerBtn.Content = "Мини-плеер");
+            var current = await _media.GetCurrentTrackAsync();
+            _miniPlayer.UpdateTrack(current);
+            if (!_miniPlayer.IsVisible)
+            {
+                _miniPlayer.Show();
+                MiniPlayerBtn.Content = "Скрыть мини-плеер";
+            }
+            else
+            {
+                _miniPlayer.HideAndSave();
+                MiniPlayerBtn.Content = "Мини-плеер";
+            }
+        }
+        catch (Exception ex) { FooterStatus.Text = "Не удалось открыть мини-плеер: " + ex.Message; }
+    }
+
     private void NavPlayer_Click(object sender, RoutedEventArgs e) => ShowPlayerView();
+
     private async void NavHistory_Click(object sender, RoutedEventArgs e) => await ShowHistoryViewAsync();
+
+    private async void NavStatistics_Click(object sender, RoutedEventArgs e) => await ShowStatisticsViewAsync();
+
+    private void NavSettings_Click(object sender, RoutedEventArgs e) => ShowSettingsView();
 
     private void ShowPlayerView()
     {
         PlayerView.Visibility = Visibility.Visible;
         HistoryView.Visibility = Visibility.Collapsed;
-        SetNavActive(NavPlayerBtn, NavHistoryBtn);
+        StatisticsView.Visibility = Visibility.Collapsed;
+        SettingsView.Visibility = Visibility.Collapsed;
+        SetNavActive(NavPlayerBtn, NavHistoryBtn, NavStatisticsBtn, NavSettingsBtn);
     }
 
     private async Task ShowHistoryViewAsync()
     {
         PlayerView.Visibility = Visibility.Collapsed;
         HistoryView.Visibility = Visibility.Visible;
-        SetNavActive(NavHistoryBtn, NavPlayerBtn);
+        StatisticsView.Visibility = Visibility.Collapsed;
+        SettingsView.Visibility = Visibility.Collapsed;
+        SetNavActive(NavHistoryBtn, NavPlayerBtn, NavStatisticsBtn, NavSettingsBtn);
         await LoadHistoryAsync();
+        _lastHistoryRefreshUtc = DateTime.UtcNow;
     }
 
-    private static void SetNavActive(System.Windows.Controls.Button active, System.Windows.Controls.Button inactive)
+    private async Task ShowStatisticsViewAsync()
+    {
+        PlayerView.Visibility = Visibility.Collapsed;
+        HistoryView.Visibility = Visibility.Collapsed;
+        StatisticsView.Visibility = Visibility.Visible;
+        SettingsView.Visibility = Visibility.Collapsed;
+        SetNavActive(NavStatisticsBtn, NavPlayerBtn, NavHistoryBtn, NavSettingsBtn);
+        await LoadStatisticsAsync();
+        _lastAnalyticsRefreshUtc = DateTime.UtcNow;
+    }
+
+    private void ShowSettingsView()
+    {
+        PlayerView.Visibility = Visibility.Collapsed;
+        HistoryView.Visibility = Visibility.Collapsed;
+        StatisticsView.Visibility = Visibility.Collapsed;
+        SettingsView.Visibility = Visibility.Visible;
+        SetNavActive(NavSettingsBtn, NavPlayerBtn, NavHistoryBtn, NavStatisticsBtn);
+        LoadSettingsIntoUi();
+    }
+
+    private static void SetNavActive(System.Windows.Controls.Button active, params System.Windows.Controls.Button[] inactive)
     {
         active.Style = (Style)System.Windows.Application.Current.Resources["AccentButton"];
-        inactive.Style = (Style)System.Windows.Application.Current.Resources["GhostButton"];
+        foreach (var b in inactive)
+            b.Style = (Style)System.Windows.Application.Current.Resources["GhostButton"];
     }
 
     private async Task LoadHistoryAsync()
     {
         try
         {
-            var items = await _history.GetTracksAsync(_historySort);
-            var (tracks, plays, totalSec) = await _history.GetSummaryAsync();
+            var items = await _history.GetTracksAsync(_historySort, 500);
+            foreach (var item in items)
+                item.IsCurrent = item.Title == _currentTitle && item.Artist == _currentArtist;
             HistoryGrid.ItemsSource = items;
-            HistorySummary.Text = $"Уникальных треков: {tracks}   •   Прослушиваний: {plays}   •   Время: {Models.HistoryItem.FormatDuration(totalSec)}";
+            HistoryGrid.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            HistoryEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            var (tracks, plays, totalSec) = await _history.GetSummaryAsync();
+            HistorySummary.Text = $"Треков: {tracks:N0}   •   Прослушиваний: {plays:N0}   •   Время: {HistoryItem.FormatDuration(totalSec)}";
+            UpdateHistorySortButtons();
         }
         catch (Exception ex)
         {
+            LogService.Error("LoadHistory failed", ex);
             HistorySummary.Text = "Ошибка загрузки истории: " + ex.Message;
         }
     }
 
-    private async void HistoryRefresh_Click(object sender, RoutedEventArgs e) => await LoadHistoryAsync();
-    private async void HistorySortRecent_Click(object sender, RoutedEventArgs e) { _historySort = "recent"; await LoadHistoryAsync(); }
-    private async void HistorySortPlays_Click(object sender, RoutedEventArgs e) { _historySort = "plays"; await LoadHistoryAsync(); }
-    private async void HistorySortTime_Click(object sender, RoutedEventArgs e) { _historySort = "time"; await LoadHistoryAsync(); }
+    private async Task LoadStatisticsAsync()
+    {
+        try
+        {
+            var days = await _history.GetDailyStatsAsync(30);
+            var max = Math.Max(1, days.Select(x => x.TotalSeconds).DefaultIfEmpty(0).Max());
+            DailyChartItems.ItemsSource = days.Select(x => new DailyChartItem
+            {
+                DayLabel = DateTime.ParseExact(x.Day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("dd.MM"),
+                DurationLabel = x.TotalSeconds <= 0 ? "0" : x.TotalSeconds < 60
+                    ? $"{x.TotalSeconds}с"
+                    : x.TotalSeconds >= 3600 ? $"{x.TotalSeconds / 3600}ч" : (x.TotalSeconds / 60) + "м",
+                TotalSeconds = x.TotalSeconds,
+                BarHeight = x.TotalSeconds <= 0 ? 3 : Math.Max(8, 126.0 * x.TotalSeconds / max)
+            }).ToList();
 
-    // --- Controls ---
+            var recent = days.Sum(x => x.TotalSeconds);
+            var recentPlays = days.Sum(x => x.PlayCount);
+            var activeDays = days.Count(x => x.TotalSeconds > 0);
+            StatsTimeValue.Text = HistoryItem.FormatDuration(recent);
+            StatsPlaysValue.Text = recentPlays.ToString("N0");
+            StatsDaysValue.Text = activeDays + " / 30";
+            AnalyticsCoverageText.Text = activeDays == 0
+                ? "Точная дневная статистика начнёт заполняться после начала воспроизведения в этой версии. Старая суммарная история сохранена."
+                : "Дневная статистика учитывает только фактические интервалы воспроизведения, зафиксированные после обновления.";
+
+            var calendar = await _history.GetCalendarDaysAsync(_calendarYear, _calendarMonth);
+            CalendarMonthLabel.Text = new DateTime(_calendarYear, _calendarMonth, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+            CalendarItems.ItemsSource = calendar;
+            ArtistsGrid.ItemsSource = await _history.GetTopArtistsAsync(20);
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("LoadStatistics failed", ex);
+            AnalyticsCoverageText.Text = "Не удалось загрузить статистику: " + ex.Message;
+        }
+    }
+
+    private void UpdateStatisticsCoverageHint()
+    {
+        AnalyticsCoverageText.Text = "Статистика строится локально по сеансам воспроизведения. Старые накопленные секунды сохранены отдельно и не распределяются задним числом по датам.";
+    }
+
+    private void UpdateHistorySortButtons()
+    {
+        HistorySortTimeBtn.Style = (Style)System.Windows.Application.Current.Resources[
+            _historySort == "time" ? "AccentButton" : "GhostButton"];
+        HistorySortPlaysBtn.Style = (Style)System.Windows.Application.Current.Resources[
+            _historySort == "plays" ? "AccentButton" : "GhostButton"];
+        HistorySortNameBtn.Style = (Style)System.Windows.Application.Current.Resources[
+            _historySort == "name" ? "AccentButton" : "GhostButton"];
+    }
+
+    private async void CalendarNavigate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button button && int.TryParse(button.Tag?.ToString(), out var delta))
+        {
+            var next = new DateTime(_calendarYear, _calendarMonth, 1).AddMonths(delta);
+            _calendarYear = next.Year;
+            _calendarMonth = next.Month;
+            await LoadStatisticsAsync();
+        }
+    }
+
+    private async void HistorySortTime_Click(object sender, RoutedEventArgs e)
+    {
+        _historySort = "time";
+        await LoadHistoryAsync();
+    }
+
+    private async void HistorySortPlays_Click(object sender, RoutedEventArgs e)
+    {
+        _historySort = "plays";
+        await LoadHistoryAsync();
+    }
+
+    private async void HistorySortName_Click(object sender, RoutedEventArgs e)
+    {
+        _historySort = "name";
+        await LoadHistoryAsync();
+    }
+
+    private async void HistoryClear_Click(object sender, RoutedEventArgs e)
+    {
+        var result = System.Windows.MessageBox.Show(
+            "Удалить всю историю прослушиваний? Перед очисткой приложение автоматически создаст резервную копию.",
+            "Очистка истории", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning);
+        if (result != System.Windows.MessageBoxResult.Yes) return;
+        string backupPath;
+        try
+        {
+            var backupDir = Path.Combine(SettingsService.AppDir, "backups");
+            Directory.CreateDirectory(backupDir);
+            backupPath = Path.Combine(backupDir, $"before-clear-{DateTime.Now:yyyyMMdd-HHmmss-fff}.db");
+            await _history.CreateBackupAsync(backupPath);
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = "Очистка отменена: не удалось создать резервную копию. " + ex.Message;
+            System.Windows.MessageBox.Show(FooterStatus.Text, "История не очищена",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+            return;
+        }
+        if (_activeSessionId > 0)
+        {
+            try { await _history.EndListeningSessionAsync(_activeSessionId, DateTime.UtcNow); }
+            catch (Exception ex) { LogService.Warn("Could not close active session before history clear: " + ex.Message); }
+            _activeSessionId = 0;
+        }
+        try
+        {
+            await _history.ClearAllAsync();
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = "Не удалось очистить историю: " + ex.Message;
+            System.Windows.MessageBox.Show(FooterStatus.Text, "Ошибка очистки",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+            return;
+        }
+
+        // Keep the currently displayed song identity but detach it from the cleared database.
+        // This avoids immediately recreating the just-cleared row or showing a false track-change toast.
+        TrackInfo? current = null;
+        try { current = await _media.GetCurrentTrackAsync(); }
+        catch (Exception ex) { LogService.Warn("Could not refresh current media after history clear: " + ex.Message); }
+        var now = DateTime.UtcNow;
+        _activeIdentity = current is not null && !string.IsNullOrWhiteSpace(current.Title)
+            ? $"{current.SourceAppId}|{current.Title}|{current.Artist}"
+            : "";
+        _currentTitle = current?.Title ?? "";
+        _currentArtist = current?.Artist ?? "";
+        _activeTrackId = 0;
+        _activeSessionId = 0;
+        _wasPlaying = false;
+        _lastSampleUtc = now;
+        ApplyTrackToUi(current);
+        await LoadHistoryAsync();
+        _lastHistoryRefreshUtc = DateTime.UtcNow;
+        if (StatisticsView.Visibility == Visibility.Visible)
+        {
+            await LoadStatisticsAsync();
+            _lastAnalyticsRefreshUtc = DateTime.UtcNow;
+        }
+        FooterStatus.Text = "История очищена. Резервная копия сохранена: " + backupPath;
+    }
+
+    private async void BackupDatabase_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Резервная копия SQLite (*.db)|*.db",
+                FileName = $"yandex-music-backup-{DateTime.Now:yyyyMMdd-HHmm}.db",
+                AddExtension = true
+            };
+            if (dialog.ShowDialog() != true) return;
+            await _history.CreateBackupAsync(dialog.FileName);
+            FooterStatus.Text = "Резервная копия создана: " + dialog.FileName;
+        }
+        catch (Exception ex) { FooterStatus.Text = "Ошибка резервного копирования: " + ex.Message; }
+    }
+
+    private async void RestoreDatabase_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Резервная копия SQLite (*.db)|*.db", CheckFileExists = true };
+        if (dialog.ShowDialog() != true) return;
+        var answer = System.Windows.MessageBox.Show(
+            "Восстановить выбранную базу? Текущая история будет предварительно сохранена в папку резервных копий.",
+            "Восстановление истории", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning);
+        if (answer != System.Windows.MessageBoxResult.Yes) return;
+
+        try
+        {
+            var backupDir = Path.Combine(SettingsService.AppDir, "backups");
+            Directory.CreateDirectory(backupDir);
+            var safetyCopy = Path.Combine(backupDir, $"before-restore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+            await _history.CreateBackupAsync(safetyCopy);
+            if (_activeSessionId > 0)
+            {
+                try { await _history.EndListeningSessionAsync(_activeSessionId, DateTime.UtcNow); } catch { }
+                _activeSessionId = 0;
+            }
+            await _history.RestoreBackupAsync(dialog.FileName);
+            _activeIdentity = "";
+            _activeTrackId = 0;
+            _wasPlaying = false;
+            await RefreshTrackAsync();
+            await LoadHistoryAsync();
+            FooterStatus.Text = "История восстановлена. Предыдущая база сохранена: " + safetyCopy;
+        }
+        catch (Exception ex) { FooterStatus.Text = "Ошибка восстановления: " + ex.Message; }
+    }
+
     private async void Previous_Click(object sender, RoutedEventArgs e) => await _media.PreviousAsync();
     private async void Next_Click(object sender, RoutedEventArgs e) => await _media.NextAsync();
     private async void PlayPause_Click(object sender, RoutedEventArgs e) => await _media.TogglePlayPauseAsync();
+    private async void Shuffle_Click(object sender, RoutedEventArgs e) => await _media.ToggleShuffleAsync();
+    private async void Repeat_Click(object sender, RoutedEventArgs e) => await _media.CycleRepeatAsync();
+    private void CopyTrack_Click(object sender, RoutedEventArgs e) => CopyCurrentTrack();
 
     private void StartupCheck_Changed(object sender, RoutedEventArgs e)
     {
@@ -181,7 +832,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SettingsChanged(object sender, EventArgs e)
+    {
+        if (_updatingSettings) return;
+        SaveSettingsFromUi();
+    }
+
+    private void ApplyHotkeys_Click(object sender, RoutedEventArgs e) => SaveSettingsFromUi();
     private void MinimizeToTray_Click(object sender, RoutedEventArgs e) => Hide();
+    private void OpenLog_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = LogService.GetLogPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (!File.Exists(path)) File.WriteAllText(path, "");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex) { FooterStatus.Text = ex.Message; }
+    }
 
     internal void AllowCloseForShutdown() => _allowClose = true;
 
@@ -191,46 +860,56 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized) Hide();
     }
 
+    private void Cleanup()
+    {
+        if (_cleanedUp) return;
+        _cleanedUp = true;
+
+        try { SaveWindowBounds(); }
+        catch (Exception ex) { LogService.Warn("Window bounds save during shutdown failed: " + ex.Message); }
+
+        if (_activeSessionId > 0)
+        {
+            try { _history.EndListeningSessionAsync(_activeSessionId, DateTime.UtcNow).GetAwaiter().GetResult(); }
+            catch (Exception ex) { LogService.Warn("Could not close active listening session: " + ex.Message); }
+            _activeSessionId = 0;
+        }
+
+        try { _miniPlayer?.CloseFromOwner(); } catch { }
+        _miniPlayer = null;
+        try { _media.MediaChanged -= OnMediaChanged; } catch { }
+        try { _hotkeys.Dispose(); } catch { }
+        try { _media.Dispose(); } catch { }
+        try { _tray.Dispose(); } catch { }
+
+        // Do not dispose _refreshLock here: a queued media callback may still be unwinding.
+        YandexMusicController.Services.MediaCommands.PreviousHandler = null;
+        YandexMusicController.Services.MediaCommands.NextHandler = null;
+        YandexMusicController.Services.MediaCommands.ToggleHandler = null;
+        YandexMusicController.Services.MediaCommands.VolumeUpHandler = null;
+        YandexMusicController.Services.MediaCommands.VolumeDownHandler = null;
+        YandexMusicController.Services.MediaCommands.ShowHideHandler = null;
+        YandexMusicController.Services.MediaCommands.ShuffleHandler = null;
+        YandexMusicController.Services.MediaCommands.RepeatHandler = null;
+    }
+
     private void ForceExit()
     {
         _allowClose = true;
-        try
-        {
-            _media.MediaChanged -= OnMediaChanged;
-            _hotkeys.Dispose();
-            _media.Dispose();
-            _tray.Dispose();
-            _refreshLock.Dispose();
-        }
-        catch { }
-        MediaCommands.PreviousHandler = null;
-        MediaCommands.NextHandler = null;
-        MediaCommands.ToggleHandler = null;
+        Cleanup();
         System.Windows.Application.Current.Shutdown();
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        // Close button (X) now fully exits the app.
-        // Use "Свернуть в трей" if you want it to keep running.
-        if (!_allowClose)
+        if (!_allowClose && SettingsService.Current.CloseToTray)
         {
-            _allowClose = true;
+            e.Cancel = true;
+            Hide();
+            return;
         }
-        try
-        {
-            _media.MediaChanged -= OnMediaChanged;
-            _hotkeys.Dispose();
-            _media.Dispose();
-            _tray.Dispose();
-            _refreshLock.Dispose();
-        }
-        catch { }
-        MediaCommands.PreviousHandler = null;
-        MediaCommands.NextHandler = null;
-        MediaCommands.ToggleHandler = null;
+        Cleanup();
         base.OnClosing(e);
         System.Windows.Application.Current.Shutdown();
     }
 }
-

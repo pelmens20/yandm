@@ -1,6 +1,8 @@
-bin/
-obj/
+[Bb]in/
+[Oo]bj/
 publish/
 .vs/
 *.user
 *.suo
+__pycache__/
+*.py[cod]

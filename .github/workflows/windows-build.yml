@@ -1,21 +1,40 @@
 name: Windows build
+
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
+
+permissions:
+  contents: read
 
 jobs:
   publish:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
-      - name: Publish self-contained application
-        run: dotnet publish .\YandexMusicController.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .\publish
-      - name: Upload Windows executable
+          dotnet-version: 10.0.x
+      - name: Run source and database regression tests
+        shell: pwsh
+        run: |
+          python .\tests\static_smoke.py
+          python .\tests\sqlite_migration_smoke.py
+      - name: Publish self-contained Windows x64 app
+        run: >-
+          dotnet publish .\YandexMusicController.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=1.1.0
+          -o .\publish
+      - name: Upload executable artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YandexMusicController-win-x64
-          path: .\publish\
+          name: YandexMusicController-1.1.0-win-x64
+          path: publish\
+          if-no-files-found: error
+          retention-days: 14

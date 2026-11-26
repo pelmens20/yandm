@@ -44,7 +44,6 @@ public static class FullscreenDetect
             if (hwnd == IntPtr.Zero) return false;
 
             // Our own windows are never "game fullscreen".
-            var processPath = Environment.ProcessPath;
             // Compare sizes to the monitor the window is on.
             if (!GetWindowRect(hwnd, out var wr)) return false;
 

@@ -2,291 +2,542 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Yandex Music Controller"
-        Height="700" Width="980"
-        MinHeight="600" MinWidth="860"
+        Height="760" Width="1080"
+        MinHeight="640" MinWidth="920"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource WindowBg}"
         Foreground="{StaticResource TextMain}"
-        FontFamily="Segoe UI">
-  <Grid Margin="24">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
-    </Grid.RowDefinitions>
+        FontFamily="Segoe UI Variable, Segoe UI"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Storyboard x:Key="TrackFadeIn">
+      <DoubleAnimation Storyboard.TargetName="TrackInfoPanel" Storyboard.TargetProperty="Opacity"
+                       From="0.35" To="1" Duration="0:0:0.28"/>
+      <ThicknessAnimation Storyboard.TargetName="TrackInfoPanel" Storyboard.TargetProperty="Margin"
+                         From="0,8,0,0" To="0,0,0,0" Duration="0:0:0.28">
+        <ThicknessAnimation.EasingFunction>
+          <QuadraticEase EasingMode="EaseOut"/>
+        </ThicknessAnimation.EasingFunction>
+      </ThicknessAnimation>
+    </Storyboard>
+  </Window.Resources>
 
-    <DockPanel Margin="0,0,0,18">
-      <StackPanel>
-        <StackPanel Orientation="Horizontal">
-          <Border Width="8" Height="22" Background="{StaticResource Accent}" CornerRadius="3" Margin="0,0,10,0" VerticalAlignment="Center"/>
-          <TextBlock Text="Yandex Music Controller" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+  <Grid Background="{StaticResource WindowBg}">
+    <Grid Margin="24">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+
+      <!-- Header -->
+      <DockPanel Margin="0,0,0,18">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Border Width="8" Height="22" Background="{StaticResource Accent}" CornerRadius="3" Margin="0,0,10,0" VerticalAlignment="Center">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="10" ShadowDepth="0" Color="{DynamicResource AccentColor}" Opacity="0.55"/>
+              </Border.Effect>
+            </Border>
+            <TextBlock Text="Yandex Music Controller" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock Text="Локальный пульт через медиасеансы Windows"
+                     Foreground="{StaticResource TextMuted}" Margin="18,6,0,0" FontSize="13"/>
         </StackPanel>
-        <TextBlock Text="Локальный пульт управления через медиасеансы Windows"
-                   Foreground="{StaticResource TextMuted}" Margin="18,6,0,0" FontSize="13"/>
-      </StackPanel>
 
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-        <Button x:Name="NavPlayerBtn"
-                Content="Плеер"
-                Click="NavPlayer_Click"
-                Padding="18,10"
-                Margin="4"/>
-        <Button x:Name="NavHistoryBtn"
-                Content="История"
-                Style="{StaticResource GhostButton}"
-                Click="NavHistory_Click"
-                Padding="18,10"
-                Margin="4,4,0,4"/>
-      </StackPanel>
-    </DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="MiniPlayerBtn" Content="Мини-плеер" Style="{StaticResource GhostButton}"
+                  Click="MiniPlayer_Click" Padding="12,9" Margin="4" ToolTip="Открыть отдельное плавающее окно"/>
+          <Button x:Name="NavPlayerBtn" Content="Плеер" Click="NavPlayer_Click" Padding="18,10" Margin="4"/>
+          <Button x:Name="NavHistoryBtn" Content="История" Style="{StaticResource GhostButton}" Click="NavHistory_Click" Padding="18,10" Margin="4"/>
+          <Button x:Name="NavStatisticsBtn" Content="Статистика" Style="{StaticResource GhostButton}" Click="NavStatistics_Click" Padding="18,10" Margin="4"/>
+          <Button x:Name="NavSettingsBtn" Content="Настройки" Style="{StaticResource GhostButton}" Click="NavSettings_Click" Padding="18,10" Margin="4,4,0,4"/>
+        </StackPanel>
+      </DockPanel>
 
-    <Grid x:Name="PlayerView" Grid.Row="1">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="1.25*"/>
-        <ColumnDefinition Width="0.9*"/>
-      </Grid.ColumnDefinitions>
+      <!-- ================= PLAYER ================= -->
+      <Grid x:Name="PlayerView" Grid.Row="1">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1.35*"/>
+          <ColumnDefinition Width="0.85*"/>
+        </Grid.ColumnDefinitions>
 
-      <Border Background="{StaticResource PanelBg}"
-              CornerRadius="18"
-              Padding="26"
-              Margin="0,0,12,0"
-              BorderBrush="{StaticResource BorderSubtle}"
-              BorderThickness="1">
-        <Grid>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
+        <!-- Main player card -->
+        <Border Style="{StaticResource Card}" Padding="28" Margin="0,0,12,0">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-          <StackPanel>
             <TextBlock Text="СЕЙЧАС ИГРАЕТ" Style="{StaticResource SectionLabel}"/>
-            <TextBlock x:Name="TrackTitle"
-                       Text="Ожидание медиасеанса…"
-                       FontSize="28"
-                       FontWeight="Bold"
-                       TextWrapping="Wrap"
-                       Margin="0,16,0,6"
-                       LineHeight="34"/>
-            <TextBlock x:Name="TrackArtist"
-                       Text="Запустите Яндекс Музыку и начните воспроизведение"
-                       Foreground="{StaticResource TextMuted}"
-                       FontSize="16"
-                       TextWrapping="Wrap"/>
-            <Border Style="{StaticResource StatusChip}" HorizontalAlignment="Left" Margin="0,16,0,0">
-              <TextBlock x:Name="PlaybackStatus"
-                         Text="Нет активного сеанса"
-                         Foreground="{StaticResource TextMuted}"
-                         FontSize="13"/>
-            </Border>
-          </StackPanel>
 
-          <StackPanel Grid.Row="2"
-                      Orientation="Horizontal"
-                      HorizontalAlignment="Center"
-                      Margin="0,28,0,4">
-            <Button Content="⏮  Предыдущий"
-                    Click="Previous_Click"
-                    Style="{StaticResource GhostButton}"
-                    Padding="18,12"
-                    MinWidth="130"/>
-            <Button Content="▶  /  ⏸"
-                    Click="PlayPause_Click"
-                    FontSize="16"
-                    Padding="26,12"
-                    MinWidth="110"
-                    Margin="10,4"/>
-            <Button Content="Следующий  ⏭"
-                    Click="Next_Click"
-                    Style="{StaticResource GhostButton}"
-                    Padding="18,12"
-                    MinWidth="130"/>
-          </StackPanel>
-        </Grid>
-      </Border>
+            <!-- Cover + info -->
+            <Grid Grid.Row="1" Margin="0,18,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
 
-      <Border Grid.Column="1"
-              Background="{StaticResource PanelBg}"
-              CornerRadius="18"
-              Padding="22"
-              Margin="12,0,0,0"
-              BorderBrush="{StaticResource BorderSubtle}"
-              BorderThickness="1">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel>
-            <TextBlock Text="ГОРЯЧИЕ КЛАВИШИ" Style="{StaticResource SectionLabel}"/>
+              <!-- Cover art -->
+              <Border Width="168" Height="168" CornerRadius="16" ClipToBounds="True"
+                      Background="#1E2430" BorderBrush="#2A3140" BorderThickness="1">
+                <Border.Effect>
+                  <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Color="#000" Opacity="0.45"/>
+                </Border.Effect>
+                <Grid>
+                  <TextBlock Text="♪" FontSize="48" Foreground="#3A4354"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <Image x:Name="CoverArt" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Grid>
+              </Border>
 
-            <Border Background="{StaticResource PanelBgElevated}" CornerRadius="12" Padding="14,12" Margin="0,14,0,0">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Предыдущий трек" FontWeight="SemiBold" FontSize="13"/>
-                  <TextBlock Text="Ctrl + Alt + ←" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,3,0,0"/>
-                </StackPanel>
-                <Border Grid.Column="1" Background="#2A3140" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
-                  <TextBlock Text="←" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+              <StackPanel x:Name="TrackInfoPanel" Grid.Column="1" Margin="24,4,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="TrackTitle" Text="Ожидание медиасеанса…"
+                           FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="34"/>
+                <TextBlock x:Name="TrackArtist" Text="Запустите Яндекс Музыку и начните воспроизведение"
+                           Foreground="{StaticResource TextMuted}" FontSize="16" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <Border Style="{StaticResource StatusChip}" HorizontalAlignment="Left" Margin="0,16,0,0">
+                  <StackPanel Orientation="Horizontal">
+                    <Ellipse x:Name="PlayingDot" Width="8" Height="8" Fill="#6BCB8A" Margin="0,0,8,0" VerticalAlignment="Center" Opacity="0"/>
+                    <TextBlock x:Name="PlaybackStatus" Text="Нет активного сеанса"
+                               Foreground="{StaticResource TextMuted}" FontSize="13"/>
+                  </StackPanel>
                 </Border>
-              </Grid>
-            </Border>
+              </StackPanel>
+            </Grid>
 
-            <Border Background="{StaticResource PanelBgElevated}" CornerRadius="12" Padding="14,12" Margin="0,8,0,0">
+            <!-- Progress -->
+            <Grid Grid.Row="2" Margin="0,28,0,8">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
               <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Следующий трек" FontWeight="SemiBold" FontSize="13"/>
-                  <TextBlock Text="Ctrl + Alt + →" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,3,0,0"/>
-                </StackPanel>
-                <Border Grid.Column="1" Background="#2A3140" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
-                  <TextBlock Text="→" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                <Border Height="6" CornerRadius="3" Background="{StaticResource ProgressTrack}" VerticalAlignment="Center"/>
+                <Border x:Name="ProgressFill" Height="6" CornerRadius="3" Background="{StaticResource ProgressFill}"
+                        HorizontalAlignment="Left" Width="0" VerticalAlignment="Center">
+                  <Border.Effect>
+                    <DropShadowEffect BlurRadius="8" ShadowDepth="0" Color="{DynamicResource AccentColor}" Opacity="0.45"/>
+                  </Border.Effect>
                 </Border>
+                <Slider x:Name="ProgressSlider" Height="18" Minimum="0" Maximum="100" Value="0"
+                        Opacity="0.01" VerticalAlignment="Center"
+                        PreviewMouseLeftButtonDown="ProgressSlider_BeginSeek"
+                        PreviewMouseLeftButtonUp="ProgressSlider_Seek"
+                        IsMoveToPointEnabled="True"/>
               </Grid>
-            </Border>
-
-            <Border Background="{StaticResource PanelBgElevated}" CornerRadius="12" Padding="14,12" Margin="0,8,0,0">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Play / Pause" FontWeight="SemiBold" FontSize="13"/>
-                  <TextBlock Text="Ctrl + Alt + Пробел" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,3,0,0"/>
-                </StackPanel>
-                <Border Grid.Column="1" Background="#2A3140" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
-                  <TextBlock Text="␣" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
-                </Border>
+              <Grid Grid.Row="1" Margin="0,8,0,0">
+                <TextBlock x:Name="PositionText" Text="0:00" Foreground="{StaticResource TextDim}" FontSize="12"
+                           FontFamily="Consolas, Cascadia Mono, Segoe UI"/>
+                <TextBlock x:Name="DurationText" Text="--:--" Foreground="{StaticResource TextDim}" FontSize="12"
+                           HorizontalAlignment="Right" FontFamily="Consolas, Cascadia Mono, Segoe UI"/>
               </Grid>
-            </Border>
+            </Grid>
 
-            <Border Height="1" Background="{StaticResource BorderSubtle}" Margin="0,20,0,16"/>
-
-            <TextBlock Text="СОСТОЯНИЕ" Style="{StaticResource SectionLabel}"/>
-            <Border Style="{StaticResource StatusChip}" Margin="0,10,0,0">
-              <TextBlock x:Name="HotkeyStatus"
-                         Text="Регистрация…"
-                         Foreground="{StaticResource Success}"
-                         FontSize="12"
-                         TextWrapping="Wrap"/>
-            </Border>
-            <Border Style="{StaticResource StatusChip}">
-              <TextBlock x:Name="MediaSourceStatus"
-                         Text="Подключение к медиасеансам…"
-                         Foreground="{StaticResource TextMuted}"
-                         FontSize="12"
-                         TextWrapping="Wrap"/>
-            </Border>
-
-            <TextBlock Text="Управление идёт через системные медиасеансы Windows."
-                       TextWrapping="Wrap"
-                       Foreground="{StaticResource TextDim}"
-                       FontSize="12"
-                       Margin="0,14,0,0"
-                       LineHeight="18"/>
-
-            <CheckBox x:Name="StartupCheck"
-                      Content="Запускать вместе с Windows"
-                      Margin="2,18,0,0"
-                      Checked="StartupCheck_Changed"
-                      Unchecked="StartupCheck_Changed"/>
-          </StackPanel>
-        </ScrollViewer>
-      </Border>
-    </Grid>
-
-    <Grid x:Name="HistoryView" Grid.Row="1" Visibility="Collapsed">
-      <Border Background="{StaticResource PanelBg}"
-              CornerRadius="18"
-              BorderBrush="{StaticResource BorderSubtle}"
-              BorderThickness="1"
-              Padding="8">
-        <Grid>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-          </Grid.RowDefinitions>
-
-          <DockPanel Margin="12,10,12,8">
-            <TextBlock x:Name="HistorySummary"
-                       Text="Загрузка…"
-                       Foreground="{StaticResource TextMuted}"
-                       FontSize="13"
-                       VerticalAlignment="Center"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-              <Button Content="Недавние" Style="{StaticResource GhostButton}" Click="HistorySortRecent_Click" Padding="12,7" FontSize="12"/>
-              <Button Content="По прослушиваниям" Style="{StaticResource GhostButton}" Click="HistorySortPlays_Click" Padding="12,7" FontSize="12"/>
-              <Button Content="По времени" Style="{StaticResource GhostButton}" Click="HistorySortTime_Click" Padding="12,7" FontSize="12"/>
-              <Button Content="Обновить" Style="{StaticResource GhostButton}" Click="HistoryRefresh_Click" Padding="12,7" FontSize="12"/>
+            <!-- Controls -->
+            <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,4">
+              <Button x:Name="ShuffleBtn" Content="⇄" Click="Shuffle_Click" Style="{StaticResource IconButton}" ToolTip="Shuffle" Opacity="0.45"/>
+              <Button Content="⏮" Click="Previous_Click" Style="{StaticResource IconButton}" ToolTip="Предыдущий"/>
+              <Button x:Name="PlayPauseBtn" Content="▶" Click="PlayPause_Click" Style="{StaticResource AccentButton}"
+                      Width="56" Height="56" FontSize="18" Padding="0" Margin="10,0" ToolTip="Play / Pause"/>
+              <Button Content="⏭" Click="Next_Click" Style="{StaticResource IconButton}" ToolTip="Следующий"/>
+              <Button x:Name="RepeatBtn" Content="🔁" Click="Repeat_Click" Style="{StaticResource IconButton}" ToolTip="Повтор" Opacity="0.45"/>
+              <Button Content="📋" Click="CopyTrack_Click" Style="{StaticResource IconButton}" ToolTip="Скопировать трек"/>
             </StackPanel>
-          </DockPanel>
+            <DockPanel Grid.Row="4" Margin="10,12,10,0" LastChildFill="True" VerticalAlignment="Center">
+              <TextBlock Text="VISUALIZER" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+              <StackPanel x:Name="VisualizerHost" Orientation="Horizontal" Height="22" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+              <TextBlock Text="LOCAL ANIMATION" Foreground="{StaticResource TextDim}" FontSize="9" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+            </DockPanel>
+          </Grid>
+        </Border>
 
-          <DataGrid x:Name="HistoryGrid"
-                    Grid.Row="1"
-                    AutoGenerateColumns="False"
-                    IsReadOnly="True"
-                    CanUserAddRows="False"
-                    CanUserResizeRows="False"
-                    HeadersVisibility="Column"
-                    GridLinesVisibility="Horizontal"
-                    HorizontalGridLinesBrush="#1E2430"
-                    Background="Transparent"
-                    Foreground="{StaticResource TextMain}"
-                    RowBackground="Transparent"
-                    AlternatingRowBackground="#141820"
-                    BorderThickness="0"
-                    RowHeight="38"
-                    Margin="8,0,8,8">
-            <DataGrid.ColumnHeaderStyle>
-              <Style TargetType="DataGridColumnHeader">
-                <Setter Property="Background" Value="Transparent"/>
-                <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="FontSize" Value="12"/>
-                <Setter Property="Padding" Value="10,10"/>
-                <Setter Property="BorderThickness" Value="0"/>
-              </Style>
-            </DataGrid.ColumnHeaderStyle>
-            <DataGrid.CellStyle>
-              <Style TargetType="DataGridCell">
-                <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="Padding" Value="8,4"/>
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                <Style.Triggers>
-                  <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="#2A3140"/>
-                    <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
-                  </Trigger>
-                </Style.Triggers>
-              </Style>
-            </DataGrid.CellStyle>
-            <DataGrid.Columns>
-              <DataGridTextColumn Header="Трек" Binding="{Binding Title}" Width="2.2*"/>
-              <DataGridTextColumn Header="Исполнитель" Binding="{Binding Artist}" Width="2*"/>
-              <DataGridTextColumn Header="Прослушиваний" Binding="{Binding PlayCount}" Width="120"/>
-              <DataGridTextColumn Header="Общее время" Binding="{Binding TotalTime}" Width="130"/>
-              <DataGridTextColumn Header="Последний раз" Binding="{Binding LastPlayedLocal}" Width="150"/>
-            </DataGrid.Columns>
-          </DataGrid>
-        </Grid>
-      </Border>
+        <!-- Side panel -->
+        <Border Grid.Column="1" Style="{StaticResource Card}" Padding="22" Margin="12,0,0,0">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <TextBlock Text="ГОРЯЧИЕ КЛАВИШИ" Style="{StaticResource SectionLabel}"/>
+
+              <Border Background="{StaticResource PanelBgElevated}" CornerRadius="12" Padding="14,12" Margin="0,14,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Предыдущий / Следующий" FontWeight="SemiBold" FontSize="13"/>
+                    <TextBlock x:Name="HotkeySidePrevNext" Text="Ctrl+Alt+← / →" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,3,0,0"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="#2A3140" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                    <TextBlock Text="↔" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <Border Background="{StaticResource PanelBgElevated}" CornerRadius="12" Padding="14,12" Margin="0,8,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Play / Pause" FontWeight="SemiBold" FontSize="13"/>
+                    <TextBlock x:Name="HotkeySideToggle" Text="Ctrl+Alt+Пробел" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,3,0,0"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="#2A3140" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                    <TextBlock Text="␣" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <Border Background="{StaticResource PanelBgElevated}" CornerRadius="12" Padding="14,12" Margin="0,8,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Громкость" FontWeight="SemiBold" FontSize="13"/>
+                    <TextBlock x:Name="HotkeySideVol" Text="Ctrl+Alt+↑ / ↓" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,3,0,0"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="#2A3140" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                    <TextBlock Text="↕" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <Border Background="{StaticResource PanelBgElevated}" CornerRadius="12" Padding="14,12" Margin="0,8,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Показать / скрыть" FontWeight="SemiBold" FontSize="13"/>
+                    <TextBlock x:Name="HotkeySideShowHide" Text="Ctrl+Alt+M" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,3,0,0"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="#2A3140" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                    <TextBlock Text="▣" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <Border Height="1" Background="{StaticResource BorderSubtle}" Margin="0,20,0,16"/>
+
+              <TextBlock Text="СОСТОЯНИЕ" Style="{StaticResource SectionLabel}"/>
+              <Border Style="{StaticResource StatusChip}" Margin="0,10,0,0">
+                <TextBlock x:Name="HotkeyStatus" Text="Регистрация…" Foreground="{StaticResource Success}" FontSize="12" TextWrapping="Wrap"/>
+              </Border>
+              <Border Style="{StaticResource StatusChip}">
+                <TextBlock x:Name="MediaSourceStatus" Text="Подключение…" Foreground="{StaticResource TextMuted}" FontSize="12" TextWrapping="Wrap"/>
+              </Border>
+
+              <TextBlock Text="Хоткеи настраиваются во вкладке «Настройки»."
+                         TextWrapping="Wrap" Foreground="{StaticResource TextDim}" FontSize="12" Margin="0,14,0,0" LineHeight="18"/>
+
+              <CheckBox x:Name="StartupCheck" Content="Запускать вместе с Windows"
+                        Margin="2,18,0,0" Checked="StartupCheck_Changed" Unchecked="StartupCheck_Changed"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- ================= HISTORY ================= -->
+      <Grid x:Name="HistoryView" Grid.Row="1" Visibility="Collapsed">
+        <Border Style="{StaticResource Card}" Padding="18">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Margin="6,4,6,14">
+              <StackPanel>
+                <TextBlock Text="ИСТОРИЯ ПРОСЛУШИВАНИЙ" Style="{StaticResource SectionLabel}"/>
+                <TextBlock x:Name="HistorySummary" Text="Загрузка истории…" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,6,0,0"/>
+              </StackPanel>
+            </DockPanel>
+
+            <DockPanel Grid.Row="1" Margin="4,0,4,14" LastChildFill="False">
+              <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                <Button x:Name="HistorySortTimeBtn" Content="По времени" Style="{StaticResource AccentButton}" Click="HistorySortTime_Click" Padding="15,9"/>
+                <Button x:Name="HistorySortPlaysBtn" Content="По количеству" Style="{StaticResource GhostButton}" Click="HistorySortPlays_Click" Padding="15,9"/>
+                <Button x:Name="HistorySortNameBtn" Content="По названию" Style="{StaticResource GhostButton}" Click="HistorySortName_Click" Padding="15,9"/>
+              </StackPanel>
+              <Button Grid.Column="1" DockPanel.Dock="Right" Content="Очистить историю" Style="{StaticResource GhostButton}"
+                      Click="HistoryClear_Click" Padding="15,9" Foreground="#F08A8A" ToolTip="Перед очисткой будет создана резервная копия"/>
+            </DockPanel>
+
+            <Grid Grid.Row="2">
+              <DataGrid x:Name="HistoryGrid"
+                        AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserResizeRows="False"
+                        HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                        HorizontalGridLinesBrush="#1E2430" Background="Transparent"
+                        Foreground="{StaticResource TextMain}" RowBackground="Transparent"
+                        AlternatingRowBackground="#12161E" BorderThickness="0" RowHeight="42"
+                        Margin="4,0,4,4">
+                <DataGrid.ColumnHeaderStyle>
+                  <Style TargetType="DataGridColumnHeader">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="FontSize" Value="12"/>
+                    <Setter Property="Padding" Value="10,10"/>
+                    <Setter Property="BorderThickness" Value="0"/>
+                  </Style>
+                </DataGrid.ColumnHeaderStyle>
+                <DataGrid.CellStyle>
+                  <Style TargetType="DataGridCell">
+                    <Setter Property="BorderThickness" Value="0"/>
+                    <Setter Property="Padding" Value="8,4"/>
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                    <Style.Triggers>
+                      <Trigger Property="IsSelected" Value="True">
+                        <Setter Property="Background" Value="#2A3140"/>
+                        <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
+                      </Trigger>
+                    </Style.Triggers>
+                  </Style>
+                </DataGrid.CellStyle>
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Название" Binding="{Binding Title}" Width="2.2*"/>
+                  <DataGridTextColumn Header="Исполнитель" Binding="{Binding Artist}" Width="2*"/>
+                  <DataGridTextColumn Header="Прослушиваний" Binding="{Binding PlayCount}" Width="130"/>
+                  <DataGridTextColumn Header="Время прослушивания" Binding="{Binding TotalTime}" Width="160"/>
+                  <DataGridTextColumn Header="Последний раз" Binding="{Binding LastPlayedLocal}" Width="160"/>
+                </DataGrid.Columns>
+              </DataGrid>
+
+              <StackPanel x:Name="HistoryEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+                <TextBlock Text="♪" FontSize="48" Foreground="#2A3140" HorizontalAlignment="Center"/>
+                <TextBlock Text="История пока пуста" Foreground="{StaticResource TextMuted}"
+                           FontSize="15" Margin="0,12,0,0" HorizontalAlignment="Center"/>
+                <TextBlock Text="После прослушивания треки появятся здесь" Foreground="{StaticResource TextDim}"
+                           FontSize="13" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- ================= STATISTICS ================= -->
+      <Grid x:Name="StatisticsView" Grid.Row="1" Visibility="Collapsed">
+        <Border Style="{StaticResource Card}" Padding="18">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <DockPanel Margin="6,4,6,14">
+                <StackPanel>
+                  <TextBlock Text="СТАТИСТИКА ПРОСЛУШИВАНИЙ" Style="{StaticResource SectionLabel}"/>
+                  <TextBlock Text="Активность, календарь и любимые исполнители" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,6,0,0"/>
+                </StackPanel>
+              </DockPanel>
+
+              <Grid x:Name="StatsPanel" Margin="4,0,4,18">
+                <StackPanel>
+                  <TextBlock Text="АКТИВНОСТЬ ЗА 30 ДНЕЙ" Style="{StaticResource SectionLabel}" Margin="4,0,0,10"/>
+                  <Grid Margin="0,0,0,18">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="#1B2230" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="13" Padding="16" Margin="4">
+                      <StackPanel><TextBlock Text="Время прослушивания" Foreground="{StaticResource TextMuted}" FontSize="11"/><TextBlock x:Name="StatsTimeValue" Text="0 мин." FontSize="22" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,7,0,0"/></StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="#1B2230" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="13" Padding="16" Margin="4">
+                      <StackPanel><TextBlock Text="Запусков треков" Foreground="{StaticResource TextMuted}" FontSize="11"/><TextBlock x:Name="StatsPlaysValue" Text="0" FontSize="22" FontWeight="Bold" Margin="0,7,0,0"/></StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Background="#1B2230" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="13" Padding="16" Margin="4">
+                      <StackPanel><TextBlock Text="Активных дней" Foreground="{StaticResource TextMuted}" FontSize="11"/><TextBlock x:Name="StatsDaysValue" Text="0 / 30" FontSize="22" FontWeight="Bold" Margin="0,7,0,0"/></StackPanel>
+                    </Border>
+                  </Grid>
+                  <TextBlock Text="ВРЕМЯ ПО ДНЯМ" Style="{StaticResource SectionLabel}" Margin="4,0,0,8"/>
+                  <Border Background="#121722" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="14" Padding="12" MinHeight="190">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                      <ItemsControl x:Name="DailyChartItems">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Grid Width="31" Height="160" Margin="2,4" ToolTip="{Binding Tooltip}">
+                              <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                              <Grid Grid.Row="0" Height="126" VerticalAlignment="Bottom">
+                                <Border Background="#273142" CornerRadius="5" Height="126" VerticalAlignment="Bottom"/>
+                                <Border Background="{StaticResource Accent}" CornerRadius="5" Height="{Binding BarHeight}" VerticalAlignment="Bottom"/>
+                              </Grid>
+                              <TextBlock Grid.Row="1" Text="{Binding DayLabel}" FontSize="9" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Border>
+                  <TextBlock x:Name="AnalyticsCoverageText" Text="" TextWrapping="Wrap" Foreground="{StaticResource TextDim}" FontSize="11" Margin="6,12,6,8"/>
+                </StackPanel>
+              </Grid>
+
+              <Grid x:Name="CalendarPanel" Margin="4,0,4,18">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="4,0,4,12">
+                  <Button Content="‹" Tag="-1" Click="CalendarNavigate_Click" Style="{StaticResource GhostButton}" Width="42" Padding="0"/>
+                  <Button Content="›" Tag="1" Click="CalendarNavigate_Click" Style="{StaticResource GhostButton}" Width="42" Padding="0" DockPanel.Dock="Right"/>
+                  <TextBlock x:Name="CalendarMonthLabel" Text="Ноябрь 2026" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </DockPanel>
+                <UniformGrid Grid.Row="1" Columns="7" Margin="0,0,0,8">
+                  <TextBlock Text="ПН" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" FontSize="10"/>
+                  <TextBlock Text="ВТ" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" FontSize="10"/>
+                  <TextBlock Text="СР" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" FontSize="10"/>
+                  <TextBlock Text="ЧТ" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" FontSize="10"/>
+                  <TextBlock Text="ПТ" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" FontSize="10"/>
+                  <TextBlock Text="СБ" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" FontSize="10"/>
+                  <TextBlock Text="ВС" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center" FontSize="10"/>
+                </UniformGrid>
+                <ItemsControl x:Name="CalendarItems" Grid.Row="2">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="7"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border x:Name="CalendarCell" Background="{Binding CellBrush}" BorderBrush="#273142" BorderThickness="1" CornerRadius="8" Margin="3" MinHeight="62" Padding="5" ToolTip="{Binding Tooltip}">
+                        <StackPanel>
+                          <TextBlock Text="{Binding DayNumber}" FontSize="12" FontWeight="SemiBold" Foreground="#F3F4F6"/>
+                          <TextBlock Text="{Binding DurationText}" FontSize="10" Foreground="#F3F4F6" Margin="0,7,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsCurrentMonth}" Value="False"><Setter TargetName="CalendarCell" Property="Opacity" Value="0.28"/></DataTrigger>
+                        <DataTrigger Binding="{Binding IsToday}" Value="True"><Setter TargetName="CalendarCell" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="CalendarCell" Property="BorderThickness" Value="2"/></DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Grid.Row="3" Text="Интенсивность окраски отражает время прослушивания. Дни указаны по UTC; точные интервалы собираются с момента обновления." TextWrapping="Wrap" Foreground="{StaticResource TextDim}" FontSize="11" Margin="4,12,4,0"/>
+              </Grid>
+
+              <TextBlock Text="ТОП ИСПОЛНИТЕЛЕЙ" Style="{StaticResource SectionLabel}" Margin="4,0,0,8"/>
+              <DataGrid x:Name="ArtistsGrid" Height="210"
+                        AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                        HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                        HorizontalGridLinesBrush="#1E2430" Background="Transparent"
+                        Foreground="{StaticResource TextMain}" RowBackground="Transparent"
+                        AlternatingRowBackground="#12161E" BorderThickness="0" RowHeight="36" Margin="4,0,4,10">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Исполнитель" Binding="{Binding Artist}" Width="2*"/>
+                  <DataGridTextColumn Header="Треков" Binding="{Binding TrackCount}" Width="90"/>
+                  <DataGridTextColumn Header="Прослушиваний" Binding="{Binding PlayCount}" Width="130"/>
+                  <DataGridTextColumn Header="Время" Binding="{Binding TotalTime}" Width="140"/>
+                </DataGrid.Columns>
+              </DataGrid>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- ================= SETTINGS ================= -->
+      <Grid x:Name="SettingsView" Grid.Row="1" Visibility="Collapsed">
+        <Border Style="{StaticResource Card}" Padding="28">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="640">
+              <TextBlock Text="ПОВЕДЕНИЕ" Style="{StaticResource SectionLabel}" Margin="0,0,0,14"/>
+
+              <CheckBox x:Name="CloseToTrayCheck" Content="Крестик сворачивает в трей (иначе — выход)"
+                        Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+              <CheckBox x:Name="AlwaysOnTopCheck" Content="Поверх всех окон"
+                        Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+              <CheckBox x:Name="ToastCheck" Content="Показывать всплывающее окно при смене трека"
+                        Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+              <CheckBox x:Name="BalloonCheck" Content="Показывать balloon у трея при смене трека"
+                        Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+              <CheckBox x:Name="FullscreenSuppressCheck" Content="Не показывать уведомления в полноэкранном режиме"
+                        Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+
+              <Grid Margin="0,12,0,8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="160"/><ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Акцент" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ThemeCombo" Grid.Column="1" Padding="8,6" SelectionChanged="SettingsChanged">
+                  <ComboBoxItem Content="Жёлтый"/>
+                  <ComboBoxItem Content="Синий"/>
+                  <ComboBoxItem Content="Розовый"/>
+                  <ComboBoxItem Content="Зелёный"/>
+                </ComboBox>
+              </Grid>
+              <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="160"/><ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Масштаб UI" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ScaleCombo" Grid.Column="1" Padding="8,6" SelectionChanged="SettingsChanged">
+                  <ComboBoxItem Content="90%"/>
+                  <ComboBoxItem Content="100%"/>
+                  <ComboBoxItem Content="125%"/>
+                </ComboBox>
+              </Grid>
+
+              <Border Height="1" Background="{StaticResource BorderSubtle}" Margin="0,20,0,20"/>
+
+              <TextBlock Text="ГОРЯЧИЕ КЛАВИШИ" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
+              <TextBlock Text="Формат: Ctrl+Alt+Left, Ctrl+Shift+F1, Alt+Space. После изменения нажмите «Применить хоткеи»."
+                         Foreground="{StaticResource TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,16"/>
+
+              <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Предыдущий" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyPrevBox" Grid.Column="1" Padding="12,9" Background="#1E2430"
+                         Foreground="{StaticResource TextMain}" BorderBrush="#2A3140"/>
+              </Grid>
+              <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Следующий" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyNextBox" Grid.Column="1" Padding="12,9" Background="#1E2430"
+                         Foreground="{StaticResource TextMain}" BorderBrush="#2A3140"/>
+              </Grid>
+              <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Play / Pause" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyToggleBox" Grid.Column="1" Padding="12,9" Background="#1E2430"
+                         Foreground="{StaticResource TextMain}" BorderBrush="#2A3140"/>
+              </Grid>
+              <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Громкость +" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyVolUpBox" Grid.Column="1" Padding="12,9" Background="#1E2430"
+                         Foreground="{StaticResource TextMain}" BorderBrush="#2A3140"/>
+              </Grid>
+              <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Громкость −" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyVolDownBox" Grid.Column="1" Padding="12,9" Background="#1E2430"
+                         Foreground="{StaticResource TextMain}" BorderBrush="#2A3140"/>
+              </Grid>
+              <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Показать / скрыть" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyShowHideBox" Grid.Column="1" Padding="12,9" Background="#1E2430"
+                         Foreground="{StaticResource TextMain}" BorderBrush="#2A3140"/>
+              </Grid>
+
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <Button Content="Применить хоткеи" Click="ApplyHotkeys_Click" Style="{StaticResource AccentButton}" Padding="20,10"/>
+                <Button Content="Открыть лог" Click="OpenLog_Click" Style="{StaticResource GhostButton}" Padding="16,10"/>
+              </StackPanel>
+
+              <TextBlock Text="БАЗА ДАННЫХ И РЕЗЕРВНЫЕ КОПИИ" Style="{StaticResource SectionLabel}" Margin="0,22,0,8"/>
+              <TextBlock Text="История хранится локально в SQLite. Резервная копия включает треки, статистику и сеансы." Foreground="{StaticResource TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"/>
+              <StackPanel Orientation="Horizontal">
+                <Button Content="Создать резервную копию" Click="BackupDatabase_Click" Style="{StaticResource AccentButton}" Padding="14,9"/>
+                <Button Content="Восстановить из копии" Click="RestoreDatabase_Click" Style="{StaticResource GhostButton}" Padding="14,9"/>
+              </StackPanel>
+              <TextBlock x:Name="UpdateStatus" Text="" Foreground="{StaticResource TextDim}" FontSize="12" Margin="0,8,0,0"/>
+              <TextBlock Text="Настройки: %LOCALAPPDATA%\YandexMusicController\settings.json"
+                         Foreground="{StaticResource TextDim}" FontSize="12" Margin="0,12,0,0"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- Footer -->
+      <DockPanel Grid.Row="2" Margin="0,18,0,0">
+        <TextBlock x:Name="FooterStatus" Text="Готово" Foreground="{StaticResource TextDim}" FontSize="12" VerticalAlignment="Center"/>
+        <Button DockPanel.Dock="Right" Content="Свернуть в трей" Click="MinimizeToTray_Click"
+                Style="{StaticResource GhostButton}" Padding="14,9"/>
+      </DockPanel>
     </Grid>
-
-    <DockPanel Grid.Row="2" Margin="0,18,0,0">
-      <TextBlock x:Name="FooterStatus"
-                 Text="Готово"
-                 Foreground="{StaticResource TextDim}"
-                 FontSize="12"
-                 VerticalAlignment="Center"/>
-      <Button DockPanel.Dock="Right"
-              Content="Свернуть в трей"
-              Click="MinimizeToTray_Click"
-              Style="{StaticResource GhostButton}"
-              Padding="14,9"/>
-    </DockPanel>
   </Grid>
 </Window>

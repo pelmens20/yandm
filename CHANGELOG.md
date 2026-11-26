@@ -1,19 +1,29 @@
-# Изменения v0.3.1
+# Changelog
 
-- Удалён устаревший пакет `Microsoft.Windows.SDK.Contracts` — для `net8.0-windows10.0.19041.0` он не нужен и вызывал конфликты проекций WinRT.
-- Надёжная регистрация горячих клавиш: `EnsureHandle()` + подписка на `SourceInitialized`.
-- Улучшена обработка ошибок доступа к GSMTC (UnauthorizedAccessException).
-- Более устойчивый выбор сеанса Яндекс Музыки.
+## 1.1.0 — 2026-11-27
 
-# Изменения v0.3
+### Interface
+- Removed the blurred album-art background and translucent overlay from the main window.
+- Added opaque dark surfaces, pixel snapping, display text formatting and high-quality album-art scaling.
+- Removed Compact Mode from navigation, settings, layout and code-behind. The independent floating Mini Player remains available.
+- Added a dedicated Statistics navigation page containing daily listening charts, a monthly calendar and top artists.
+- Improved the floating mini-player: resizing, remembered geometry and a topmost pin toggle.
 
-- Исправлена история: отдельная строка на каждый сеанс прослушивания, отдельные вкладки «Хронология» и «Топ треков».
-- Длительность записывается по ID конкретного сеанса, а не обновляет последнюю запись по совпадению названия.
-- Выбор медиасеанса ограничен Яндекс Музыкой; браузеры и сторонние плееры не получают команды вместо неё.
-- Улучшена регистрация глобальных горячих клавиш: сохраняются только реально зарегистрированные ID, ошибки показываются по каждой комбинации.
-- Добавлена защита от второго экземпляра программы.
-- Добавлено управление из контекстного меню системного трея.
-- Добавлен переключатель автозапуска Windows для текущего пользователя.
-- `start.bat` выполняет автономную публикацию при первом запуске; последующие запуски идут через готовый EXE.
-- Исправлены кодировки BAT/VBS (UTF-8 без BOM).
-- Добавлены статические smoke-тесты и Windows GitHub Actions workflow.
+### Listening history
+- Reduced the History page to three sort choices: total listening time, play count and title.
+- Removed filters, search, favorites controls, row deletion and export buttons from the History page.
+- Kept the SQLite schema and stored data compatible with older versions. Existing favorite data is retained in the database but is no longer exposed in the simplified History page.
+- Added case-insensitive alphabetical sorting by track title, then artist.
+- Clearing history now creates a timestamped SQLite backup first. If backup creation fails, deletion is cancelled.
+- Clearing the current history does not immediately recreate the currently playing track or emit a false track-change notification. Tracking resumes on the next track change.
+
+### Preserved features
+- Yandex Windows GSMTC session targeting and global hotkeys.
+- Floating mini-player and animated local visualizer.
+- Tray controls, notifications, settings, startup behaviour and local-only SQLite storage.
+- Existing v0.6 and v1.0.x history data and additive migrations.
+
+### Tests
+- Expanded static smoke tests for the v1.1 UI contract, XAML handlers, removed compact-mode references, sort actions and backup-before-clear behaviour.
+- SQLite migration and session-accounting regression tests pass.
+- Windows WPF compilation and live GSMTC integration still require a Windows runner.

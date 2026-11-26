@@ -55,6 +55,11 @@ public partial class ToastWindow : Window
 
         SourceInitialized += (_, _) => ApplyOverlayStyles();
 
+        // Assign both timers before attaching callbacks that capture the other timer.
+        // This also keeps nullable/definite-assignment analysis clean.
+        _topmostTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        _topmostTimer.Tick += (_, _) => ForceTopmost();
+
         _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
         _hideTimer.Tick += async (_, _) =>
         {
@@ -62,10 +67,6 @@ public partial class ToastWindow : Window
             _topmostTimer.Stop();
             await FadeOutAndHideAsync();
         };
-
-        // Keep forcing topmost while visible (helps against borderless games).
-        _topmostTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
-        _topmostTimer.Tick += (_, _) => ForceTopmost();
     }
 
     private IntPtr Handle
