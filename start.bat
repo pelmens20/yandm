@@ -31,7 +31,7 @@ if errorlevel 1 (
 rem Always build from current sources to avoid launching a stale publish folder. Local user data is not touched.
 
 echo.
-echo Publishing Yandex Music Controller 1.1.0 for Windows x64...
+echo Publishing Yandex Music Controller 1.1.1 for Windows x64...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1"
 if errorlevel 1 (
   echo.

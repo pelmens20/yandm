@@ -111,15 +111,20 @@ assert 'StatisticsView.Visibility == Visibility.Visible' in main_code
 
 # Build scripts and CI version must agree.
 project = (ROOT / 'YandexMusicController.csproj').read_text(encoding='utf-8')
-assert '<Version>1.1.0</Version>' in project
-assert 'Publishing Yandex Music Controller 1.1.0' in (ROOT / 'start.bat').read_text(encoding='utf-8')
-assert 'Version=1.1.0' in (ROOT / 'build.ps1').read_text(encoding='utf-8')
+assert '<Version>1.1.1</Version>' in project
+assert 'Publishing Yandex Music Controller 1.1.1' in (ROOT / 'start.bat').read_text(encoding='utf-8')
+assert 'Version=1.1.1' in (ROOT / 'build.ps1').read_text(encoding='utf-8')
 workflow = (ROOT / '.github/workflows/windows-build.yml').read_text(encoding='utf-8')
-assert 'dotnet-version: 10.0.x' in workflow and 'Version=1.1.0' in workflow
+assert 'dotnet-version: 10.0.x' in workflow and 'Version=1.1.1' in workflow
 
 build_script = (ROOT / 'build.ps1').read_text(encoding='utf-8')
 assert 'tests\\static_smoke.py' in build_script and 'tests\\sqlite_migration_smoke.py' in build_script
 assert '$sdkVersion.Major -lt 8' in build_script
+assert 'Find-UsablePython' in build_script and "@{ Name = 'py'; PrefixArgs = @('-3') }" in build_script
+assert "'python3'" in build_script and "'python'" in build_script
+assert 'Microsoft Store execution-alias stub' in build_script
+assert 'Optional Python regression tests are skipped' in build_script
+assert 'dotnet publish' in build_script and 'dotnet publish failed.' in build_script
 assert 'Always build from current sources' in (ROOT / 'start.bat').read_text(encoding='utf-8')
 
 for name in ['start.bat', 'start-hidden.vbs']:

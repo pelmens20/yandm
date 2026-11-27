@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1
+- Fixed build on PCs without Python: optional Python smoke tests are skipped when no working Python 3 interpreter is detected.
+- Detects the Windows Microsoft Store `python.exe` execution alias and does not mistake it for an installed interpreter.
+- Tries `py -3`, `python3`, then `python`.
+- Keeps the .NET SDK check and Windows x64 publish mandatory.
+
+# Changelog
+
 ## 1.1.0 — 2026-11-27
 
 ### Interface

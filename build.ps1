@@ -3,30 +3,74 @@ Set-Location $PSScriptRoot
 
 $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
 if (-not $dotnet) { throw '.NET SDK 8.0 or newer is required. Install: https://dotnet.microsoft.com/download/dotnet' }
-$sdkVersionText = (& dotnet --version).Trim()
+$sdkVersionText = (& dotnet --version 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw "The .NET CLI failed: $sdkVersionText" }
 try { $sdkVersion = [version]$sdkVersionText } catch { throw "Could not parse .NET SDK version: $sdkVersionText" }
 if ($sdkVersion.Major -lt 8) { throw ".NET SDK 8.0 or newer is required; detected $sdkVersionText." }
 
-# Run the source and SQLite regression checks when Python is available.
-$python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) { $python = Get-Command py -ErrorAction SilentlyContinue }
-if ($python) {
-    $pythonCommand = $python.Source
-    $pythonArgs = @()
-    if ($python.Name -eq 'py.exe' -or $python.Name -eq 'py') { $pythonArgs += '-3' }
-    foreach ($test in @('tests\static_smoke.py', 'tests\sqlite_migration_smoke.py')) {
-        Write-Host "Running $test..." -ForegroundColor DarkCyan
-        & $pythonCommand @pythonArgs $test
-        if ($LASTEXITCODE -ne 0) { throw "Regression test failed: $test" }
+# Python is used only for optional regression tests. Do not mistake the
+# Microsoft Store execution-alias stub for a real Python installation.
+function Find-UsablePython {
+    $candidates = @(
+        [pscustomobject]@{ Name = 'py'; PrefixArgs = @('-3') },
+        [pscustomobject]@{ Name = 'python3'; PrefixArgs = @() },
+        [pscustomobject]@{ Name = 'python'; PrefixArgs = @() }
+    )
+
+    foreach ($candidate in $candidates) {
+        $command = Get-Command $candidate.Name -ErrorAction SilentlyContinue
+        if (-not $command) { continue }
+
+        $commandPath = $command.Source
+        if ([string]::IsNullOrWhiteSpace($commandPath)) { $commandPath = $command.Path }
+        if ([string]::IsNullOrWhiteSpace($commandPath)) { continue }
+
+        try {
+            $probeArgs = @()
+            $probeArgs += $candidate.PrefixArgs
+            $probeArgs += '--version'
+            $probeOutput = & $commandPath @probeArgs 2>&1 | Out-String
+            $probeExitCode = $LASTEXITCODE
+
+            # The Store alias prints a helpful message but is not an interpreter.
+            if ($probeExitCode -eq 0 -and $probeOutput -match '(?m)^Python 3\.\d+') {
+                return [pscustomobject]@{
+                    Path = $commandPath
+                    PrefixArgs = $candidate.PrefixArgs
+                    DisplayName = $candidate.Name
+                    VersionText = $probeOutput.Trim()
+                }
+            }
+        }
+        catch {
+            # Try the next candidate; a missing/broken interpreter must not
+            # prevent publishing the Windows application.
+        }
     }
-} else {
-    Write-Warning 'Python 3 was not found; source and SQLite smoke tests were skipped. Run tests\static_smoke.py and tests\sqlite_migration_smoke.py manually.'
+
+    return $null
 }
 
-Write-Host "Building Yandex Music Controller 1.1.0 for Windows x64 with .NET SDK $sdkVersionText..." -ForegroundColor Cyan
+$python = Find-UsablePython
+if ($python) {
+    Write-Host "Using $($python.DisplayName): $($python.VersionText)" -ForegroundColor DarkCyan
+    foreach ($test in @('tests\static_smoke.py', 'tests\sqlite_migration_smoke.py')) {
+        Write-Host "Running $test..." -ForegroundColor DarkCyan
+        $testArgs = @()
+        $testArgs += $python.PrefixArgs
+        $testArgs += $test
+        & $python.Path @testArgs
+        if ($LASTEXITCODE -ne 0) { throw "Regression test failed: $test" }
+    }
+}
+else {
+    Write-Warning 'A working Python 3 interpreter was not found (the Microsoft Store alias does not count). Optional Python regression tests are skipped. Install Python 3 and run tests manually if you want to execute them.'
+}
+
+Write-Host "Building Yandex Music Controller 1.1.1 for Windows x64 with .NET SDK $sdkVersionText..." -ForegroundColor Cyan
 & dotnet publish .\YandexMusicController.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:Version=1.1.0 -o .\publish
+  -p:Version=1.1.1 -o .\publish
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
 $exe = Join-Path $PSScriptRoot 'publish\YandexMusicController.exe'
