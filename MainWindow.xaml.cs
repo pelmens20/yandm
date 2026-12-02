@@ -198,6 +198,9 @@ public partial class MainWindow : Window
                 "blue" => 1,
                 "pink" => 2,
                 "green" => 3,
+                "warhammer" => 4,
+                "crimson" => 5,
+                "warface" => 6,
                 _ => 0
             };
             ScaleCombo.SelectedIndex = s.UiScale switch
@@ -225,7 +228,16 @@ public partial class MainWindow : Window
         s.HotkeyVolumeUp = string.IsNullOrWhiteSpace(HotkeyVolUpBox.Text) ? "Ctrl+Alt+Up" : HotkeyVolUpBox.Text.Trim();
         s.HotkeyVolumeDown = string.IsNullOrWhiteSpace(HotkeyVolDownBox.Text) ? "Ctrl+Alt+Down" : HotkeyVolDownBox.Text.Trim();
         s.HotkeyShowHide = string.IsNullOrWhiteSpace(HotkeyShowHideBox.Text) ? "Ctrl+Alt+M" : HotkeyShowHideBox.Text.Trim();
-        s.AccentTheme = ThemeCombo.SelectedIndex switch { 1 => "blue", 2 => "pink", 3 => "green", _ => "yellow" };
+        s.AccentTheme = ThemeCombo.SelectedIndex switch
+        {
+            1 => "blue",
+            2 => "pink",
+            3 => "green",
+            4 => "warhammer",
+            5 => "crimson",
+            6 => "warface",
+            _ => "yellow"
+        };
         s.UiScale = ScaleCombo.SelectedIndex switch { 0 => 0.9, 2 => 1.25, _ => 1.0 };
         SettingsService.Save(s);
         ThemeService.ApplyAccent(s.AccentTheme);

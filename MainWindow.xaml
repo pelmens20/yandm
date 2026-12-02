@@ -456,6 +456,9 @@
                   <ComboBoxItem Content="Синий"/>
                   <ComboBoxItem Content="Розовый"/>
                   <ComboBoxItem Content="Зелёный"/>
+                  <ComboBoxItem Content="Warhammer 40k"/>
+                  <ComboBoxItem Content="Crimson"/>
+                  <ComboBoxItem Content="Warface"/>
                 </ComboBox>
               </Grid>
               <Grid Margin="0,0,0,8">

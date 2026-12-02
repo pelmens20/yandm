@@ -18,7 +18,12 @@ public sealed class AppSettings
     public bool ShowBalloonOnTrackChange { get; set; } = true;
     public bool SuppressNotificationsWhenFullscreen { get; set; } = true;
     public bool AlwaysOnTop { get; set; } = false;
-    public string AccentTheme { get; set; } = "yellow"; // yellow | blue | pink | green
+    /// <summary>
+/// Accent / theme id.
+/// Legacy: yellow | blue | pink | green
+/// Aether Theme Packs: warhammer | crimson | warface
+/// </summary>
+public string AccentTheme { get; set; } = "yellow";
     public double UiScale { get; set; } = 1.0;
 
     public double? WindowLeft { get; set; }

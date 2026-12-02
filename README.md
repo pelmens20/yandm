@@ -1,6 +1,17 @@
-# Yandex Music Controller 1.1.1
+# Yandex Music Controller 1.2.0-Aether
 
 Локальный Windows-пульт для настольной Яндекс Музыки. Приложение управляет медиасеансом через Windows Global System Media Transport Controls (GSMTC), использует локальную SQLite-базу и не отправляет историю прослушивания на внешние серверы. Закрытые API Яндекс Музыки не используются.
+
+**Подготовлен для встраивания в оболочку [Aether](AETHER_INTEGRATION.md)** (геймерский Desktop Environment). Добавлены полноценные Theme Packs: Warhammer 40k, Crimson, Warface.
+
+## Что нового в 1.2.0-Aether
+
+- Полная поддержка тем Aether (`ThemeService.ApplyAetherTheme`):
+  - **Warhammer 40k** — имперское золото, угольно-чёрный, готика
+  - **Crimson** — кровавый хоррор
+  - **Warface** — тактический графит + янтарь
+- Документ интеграции `AETHER_INTEGRATION.md` с публичным API и рекомендациями по встраиванию виджета.
+- Версия и настройки готовы к использованию внутри Aether Desktop Layer.
 
 ## Что нового в 1.1.1 и 1.1.0
 

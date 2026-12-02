@@ -67,10 +67,10 @@ else {
     Write-Warning 'A working Python 3 interpreter was not found (the Microsoft Store alias does not count). Optional Python regression tests are skipped. Install Python 3 and run tests manually if you want to execute them.'
 }
 
-Write-Host "Building Yandex Music Controller 1.1.1 for Windows x64 with .NET SDK $sdkVersionText..." -ForegroundColor Cyan
+Write-Host "Building Yandex Music Controller 1.2.0-Aether for Windows x64 with .NET SDK $sdkVersionText..." -ForegroundColor Cyan
 & dotnet publish .\YandexMusicController.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:Version=1.1.1 -o .\publish
+  -p:Version=1.2.0-Aether -o .\publish
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
 $exe = Join-Path $PSScriptRoot 'publish\YandexMusicController.exe'

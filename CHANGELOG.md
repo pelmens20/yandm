@@ -1,12 +1,21 @@
 # Changelog
 
+## 1.2.0-Aether — 2026-11-29
+- Prepared for embedding into the Aether gaming desktop shell.
+- Extended `ThemeService` with full Aether Theme Packs:
+  - Warhammer 40k (imperial gold, charcoal, gothic)
+  - Crimson (blood-red horror)
+  - Warface (tactical graphite + amber)
+- Added `ApplyAetherTheme(string themeId)` public API for host applications.
+- Added `AETHER_INTEGRATION.md` with architecture notes, public API and embedding recommendations.
+- Settings accept both legacy accents and Aether theme ids.
+- Version bumped to 1.2.0-Aether.
+
 ## 1.1.1
 - Fixed build on PCs without Python: optional Python smoke tests are skipped when no working Python 3 interpreter is detected.
 - Detects the Windows Microsoft Store `python.exe` execution alias and does not mistake it for an installed interpreter.
 - Tries `py -3`, `python3`, then `python`.
 - Keeps the .NET SDK check and Windows x64 publish mandatory.
-
-# Changelog
 
 ## 1.1.0 — 2026-11-27
 

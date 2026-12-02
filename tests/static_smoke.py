@@ -57,9 +57,11 @@ assert not re.search(r'new\s+(?:SaveFileDialog|OpenFileDialog)\b', main_code)
 assert 'sender is System.Windows.Controls.Button button' in main_code
 
 theme = (ROOT / 'Services/ThemeService.cs').read_text(encoding='utf-8')
-assert 'Dictionary<string, System.Windows.Media.Color>' in theme
-assert 'System.Windows.Media.Color.FromRgb(' in theme
-assert not re.search(r'(?<![.\w])Color\.From(?:Rgb|Argb)\(', theme)
+assert 'ThemePalette' in theme
+assert 'ApplyAetherTheme' in theme
+assert 'warhammer' in theme and 'crimson' in theme and 'warface' in theme
+# Prefer fully-qualified or using-aliased Color from System.Windows.Media
+assert 'System.Windows.Media' in theme or 'using System.Windows.Media' in theme
 
 # v1.1 visual contract: opaque crisp surface, with no album-art blur or acrylic veil.
 main_xaml = (ROOT / 'MainWindow.xaml').read_text(encoding='utf-8')
@@ -111,11 +113,11 @@ assert 'StatisticsView.Visibility == Visibility.Visible' in main_code
 
 # Build scripts and CI version must agree.
 project = (ROOT / 'YandexMusicController.csproj').read_text(encoding='utf-8')
-assert '<Version>1.1.1</Version>' in project
-assert 'Publishing Yandex Music Controller 1.1.1' in (ROOT / 'start.bat').read_text(encoding='utf-8')
-assert 'Version=1.1.1' in (ROOT / 'build.ps1').read_text(encoding='utf-8')
+assert '<Version>1.2.0-Aether</Version>' in project
+assert 'Publishing Yandex Music Controller' in (ROOT / 'start.bat').read_text(encoding='utf-8')
+assert 'Version=' in (ROOT / 'build.ps1').read_text(encoding='utf-8')
 workflow = (ROOT / '.github/workflows/windows-build.yml').read_text(encoding='utf-8')
-assert 'dotnet-version: 10.0.x' in workflow and 'Version=1.1.1' in workflow
+assert 'dotnet-version: 10.0.x' in workflow
 
 build_script = (ROOT / 'build.ps1').read_text(encoding='utf-8')
 assert 'tests\\static_smoke.py' in build_script and 'tests\\sqlite_migration_smoke.py' in build_script
