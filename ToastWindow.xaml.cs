@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using YandexMusicController.Services;
 
 namespace YandexMusicController;
 
@@ -45,6 +46,9 @@ public partial class ToastWindow : Window
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hWnd);
+
     public ToastWindow()
     {
         InitializeComponent();
@@ -56,7 +60,6 @@ public partial class ToastWindow : Window
         SourceInitialized += (_, _) => ApplyOverlayStyles();
 
         // Assign both timers before attaching callbacks that capture the other timer.
-        // This also keeps nullable/definite-assignment analysis clean.
         _topmostTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         _topmostTimer.Tick += (_, _) => ForceTopmost();
 
@@ -127,7 +130,6 @@ public partial class ToastWindow : Window
             toast.TitleText.Text = string.IsNullOrWhiteSpace(title) ? "Неизвестный трек" : title;
             toast.ArtistText.Text = string.IsNullOrWhiteSpace(artist) ? "Исполнитель не указан" : artist;
 
-            // Prefer the monitor of the foreground fullscreen window if possible.
             PlaceTopRight(toast);
 
             if (!toast.IsVisible)
@@ -149,18 +151,49 @@ public partial class ToastWindow : Window
 
     private static void PlaceTopRight(ToastWindow toast)
     {
-        // Use virtual screen bounds so multi-monitor setups still get a corner overlay.
-        var left = SystemParameters.VirtualScreenLeft;
-        var top = SystemParameters.VirtualScreenTop;
-        var width = SystemParameters.VirtualScreenWidth;
-        // Default: top-right of primary work area (more predictable in games).
-        var work = SystemParameters.WorkArea;
-        toast.Left = work.Right - Math.Max(toast.ActualWidth, 320) - 16;
-        toast.Top = work.Top + 16;
+        toast.UpdateLayout();
+        var hwnd = new WindowInteropHelper(toast).Handle;
 
-        // If content already measured, snap tightly.
-        if (toast.ActualWidth > 50)
-            toast.Left = work.Right - toast.ActualWidth - 16;
+        // Prefer a confirmed borderless-fullscreen game. Otherwise follow the
+        // foreground application's monitor. This is important on mixed-DPI setups.
+        var monitor = FullscreenDetect.GetForegroundFullscreenBounds()
+                      ?? FullscreenDetect.GetForegroundMonitorBounds();
+
+        if (monitor is { } bounds && hwnd != IntPtr.Zero)
+        {
+            var dpi = GetDpiForWindow(hwnd);
+            var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            var margin = (int)Math.Ceiling(16 * scale);
+            var toastWidth = toast.ActualWidth > 50 ? toast.ActualWidth : 320;
+            var widthPx = (int)Math.Ceiling(toastWidth * scale);
+            var x = Math.Max(bounds.Left + margin, bounds.Right - widthPx - margin);
+            var y = bounds.Top + margin;
+
+            if (SetWindowPos(hwnd, HwndTopMost, x, y, 0, 0,
+                    SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder))
+            {
+                // Moving the HWND can change its per-monitor DPI. Recalculate once
+                // with the destination monitor's DPI to keep the right margin exact.
+                var targetDpi = GetDpiForWindow(hwnd);
+                if (targetDpi > 0 && targetDpi != dpi)
+                {
+                    var targetScale = targetDpi / 96.0;
+                    var targetMargin = (int)Math.Ceiling(16 * targetScale);
+                    var targetWidthPx = (int)Math.Ceiling(toastWidth * targetScale);
+                    var targetX = Math.Max(bounds.Left + targetMargin, bounds.Right - targetWidthPx - targetMargin);
+                    var targetY = bounds.Top + targetMargin;
+                    SetWindowPos(hwnd, HwndTopMost, targetX, targetY, 0, 0,
+                        SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
+                }
+                return;
+            }
+        }
+
+        // Desktop fallback if the foreground monitor cannot be resolved.
+        var work = SystemParameters.WorkArea;
+        var width = toast.ActualWidth > 50 ? toast.ActualWidth : 320;
+        toast.Left = Math.Max(work.Left + 8, work.Right - width - 16);
+        toast.Top = work.Top + 16;
     }
 
     private void FadeIn()

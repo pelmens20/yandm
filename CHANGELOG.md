@@ -1,5 +1,23 @@
 # Changelog
 
+## Aether Premium visual refresh and packaging repair — 2026-12-15
+- Unified semantic color tokens; palette-linked surfaces now use DynamicResource so all themes update consistently.
+- Refined the main player proportions, album artwork, typography, navigation, history rows, mini-player and track toast.
+- Fixed duplicate WPF generated classes caused by recovery snapshots being picked up by SDK default item globs.
+- Added explicit MSBuild exclusions for backup snapshots and Git metadata.
+- Added project-structure regression checks; local and CI builds now run all five smoke suites.
+- Updated GitHub Actions majors and synchronized the visible launcher version with 1.2.1-Aether.
+- Preserved playback logic, keyboard shortcuts, history sorting, SQLite data and user settings.
+
+
+## 1.2.1-Aether — 2026-12-15
+- Fixed track-toast suppression in fullscreen: the in-game popup remains enabled; the existing fullscreen preference now suppresses only the tray balloon.
+- Position the toast on the foreground monitor using physical monitor coordinates and per-window DPI.
+- Added automatic, backup-first retention: 30 days for inactive track history and daily aggregates; 15 days for closed detailed listening sessions.
+- Run database maintenance at startup and every 24 hours; a failed backup prevents deletion.
+- Run the Windows build and regression checks for pull requests as well as pushes to the main branches.
+- Documented the Windows limitation of external overlays in exclusive DirectX fullscreen.
+
 ## 1.2.0-Aether — 2026-11-29
 - Prepared for embedding into the Aether gaming desktop shell.
 - Extended `ThemeService` with full Aether Theme Packs:

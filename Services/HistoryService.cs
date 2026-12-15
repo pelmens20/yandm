@@ -13,6 +13,9 @@ namespace YandexMusicController.Services;
 /// </summary>
 public sealed class HistoryService
 {
+    public const int HistoryRetentionDays = 30;
+    public const int SessionRetentionDays = 15;
+
     private readonly string _dbPath = Path.Combine(SettingsService.AppDir, "history.db");
     private string ConnectionString => new SqliteConnectionStringBuilder
     {
@@ -263,6 +266,103 @@ public sealed class HistoryService
         cmd.Parameters.AddWithValue("$ended", endedUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
         cmd.Parameters.AddWithValue("$id", sessionId);
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Retains track history and daily aggregates for 30 days and closed detailed
+    /// listening sessions for 15 days. A local SQLite backup is created before deletion.
+    /// </summary>
+    public async Task<(int Tracks, int Sessions, int DailyEntries, string? BackupPath)> CleanupExpiredDataAsync(DateTime? nowUtc = null)
+    {
+        var now = (nowUtc ?? DateTime.UtcNow).ToUniversalTime();
+        var historyCutoff = now.AddDays(-HistoryRetentionDays).ToString("O", CultureInfo.InvariantCulture);
+        var sessionCutoff = now.AddDays(-SessionRetentionDays).ToString("O", CultureInfo.InvariantCulture);
+        // Match GetDailyStatsAsync(30): today plus the 29 preceding UTC dates.
+        var dailyCutoff = now.Date.AddDays(-(HistoryRetentionDays - 1)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        int expiredTracks;
+        int expiredSessions;
+        int expiredDailyEntries;
+        await using (var db = new SqliteConnection(ConnectionString))
+        {
+            await db.OpenAsync();
+            await using var count = db.CreateCommand();
+            count.CommandText = """
+                SELECT
+                  (SELECT COUNT(*) FROM Tracks t WHERE julianday(t.LastPlayedUtc) < julianday($historyCutoff)
+                    AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=t.Id AND active.EndedUtc IS NULL)),
+                  (SELECT COUNT(*) FROM ListeningSessions
+                    WHERE (EndedUtc IS NOT NULL AND julianday(EndedUtc) < julianday($sessionCutoff))
+                       OR TrackId IN (SELECT t.Id FROM Tracks t WHERE julianday(t.LastPlayedUtc) < julianday($historyCutoff)
+                         AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=t.Id AND active.EndedUtc IS NULL))),
+                  (SELECT COUNT(*) FROM DailyListening
+                    WHERE PlayDateUtc < $dailyCutoff
+                       OR TrackId IN (SELECT t.Id FROM Tracks t WHERE julianday(t.LastPlayedUtc) < julianday($historyCutoff)
+                         AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=t.Id AND active.EndedUtc IS NULL)));
+                """;
+            count.Parameters.AddWithValue("$historyCutoff", historyCutoff);
+            count.Parameters.AddWithValue("$sessionCutoff", sessionCutoff);
+            count.Parameters.AddWithValue("$dailyCutoff", dailyCutoff);
+            await using var reader = await count.ExecuteReaderAsync();
+            if (!await reader.ReadAsync()) return (0, 0, 0, null);
+            expiredTracks = reader.GetInt32(0);
+            expiredSessions = reader.GetInt32(1);
+            expiredDailyEntries = reader.GetInt32(2);
+        }
+
+        if (expiredTracks + expiredSessions + expiredDailyEntries == 0)
+            return (0, 0, 0, null);
+
+        var backupDirectory = Path.Combine(SettingsService.AppDir, "backups");
+        Directory.CreateDirectory(backupDirectory);
+        var backupPath = Path.Combine(backupDirectory, $"before-auto-cleanup-{now:yyyyMMdd-HHmmss-fff}.db");
+        await CreateBackupAsync(backupPath);
+
+        await using (var db = new SqliteConnection(ConnectionString))
+        {
+            await db.OpenAsync();
+            using var tx = db.BeginTransaction();
+
+            await using (var sessions = db.CreateCommand())
+            {
+                sessions.Transaction = tx;
+                sessions.CommandText = """
+                    DELETE FROM ListeningSessions
+                    WHERE (EndedUtc IS NOT NULL AND julianday(EndedUtc) < julianday($sessionCutoff))
+                       OR TrackId IN (SELECT t.Id FROM Tracks t WHERE julianday(t.LastPlayedUtc) < julianday($historyCutoff)
+                         AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=t.Id AND active.EndedUtc IS NULL));
+                    """;
+                sessions.Parameters.AddWithValue("$sessionCutoff", sessionCutoff);
+                sessions.Parameters.AddWithValue("$historyCutoff", historyCutoff);
+                expiredSessions = await sessions.ExecuteNonQueryAsync();
+            }
+
+            await using (var daily = db.CreateCommand())
+            {
+                daily.Transaction = tx;
+                daily.CommandText = """
+                    DELETE FROM DailyListening
+                    WHERE PlayDateUtc < $dailyCutoff
+                       OR TrackId IN (SELECT t.Id FROM Tracks t WHERE julianday(t.LastPlayedUtc) < julianday($historyCutoff)
+                         AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=t.Id AND active.EndedUtc IS NULL));
+                    """;
+                daily.Parameters.AddWithValue("$dailyCutoff", dailyCutoff);
+                daily.Parameters.AddWithValue("$historyCutoff", historyCutoff);
+                expiredDailyEntries = await daily.ExecuteNonQueryAsync();
+            }
+
+            await using (var tracks = db.CreateCommand())
+            {
+                tracks.Transaction = tx;
+                tracks.CommandText = "DELETE FROM Tracks WHERE julianday(LastPlayedUtc) < julianday($historyCutoff) AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=Tracks.Id AND active.EndedUtc IS NULL);";
+                tracks.Parameters.AddWithValue("$historyCutoff", historyCutoff);
+                expiredTracks = await tracks.ExecuteNonQueryAsync();
+            }
+
+            tx.Commit();
+        }
+
+        return (expiredTracks, expiredSessions, expiredDailyEntries, backupPath);
     }
 
     // Compatibility method for older callers. New playback code should use session methods.

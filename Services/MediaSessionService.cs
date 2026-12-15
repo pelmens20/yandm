@@ -10,6 +10,8 @@ public sealed class MediaSessionService : IDisposable
 {
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private CancellationTokenSource? _pollCts;
+    private Task? _pollTask;
+    private volatile bool _disposed;
     private string _lastSignature = "";
     private GlobalSystemMediaTransportControlsSession? _selectedSession;
     private GlobalSystemMediaTransportControlsSession? _subscribedSession;
@@ -21,15 +23,22 @@ public sealed class MediaSessionService : IDisposable
 
     public async Task InitializeAsync()
     {
+        if (_disposed) return;
+
         try
         {
-            _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            _manager.CurrentSessionChanged += (_, _) =>
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            // Dispose may run while the WinRT manager request is in flight.
+            // Do not attach callbacks or resurrect state after shutdown has begun.
+            if (_disposed) return;
+
+            _manager = manager;
+            manager.CurrentSessionChanged += (_, _) =>
             {
                 Resubscribe();
                 RaiseChanged();
             };
-            _manager.SessionsChanged += (_, _) =>
+            manager.SessionsChanged += (_, _) =>
             {
                 Resubscribe();
                 RaiseChanged();
@@ -49,6 +58,8 @@ public sealed class MediaSessionService : IDisposable
 
     private void Resubscribe()
     {
+        if (_disposed) return;
+
         try
         {
             if (_subscribedSession is not null)
@@ -77,7 +88,7 @@ public sealed class MediaSessionService : IDisposable
 
     private GlobalSystemMediaTransportControlsSession? SelectSession()
     {
-        if (_manager is null) return null;
+        if (_disposed || _manager is null) return null;
 
         var sessions = _manager.GetSessions();
         bool IsYandexSession(GlobalSystemMediaTransportControlsSession candidate)
@@ -99,13 +110,15 @@ public sealed class MediaSessionService : IDisposable
 
     public void StartPolling()
     {
-        if (_pollCts is not null) return;
+        if (_disposed || _pollCts is not null) return;
+
         var cts = new CancellationTokenSource();
+        var token = cts.Token; // Capture before the source can be disposed.
         _pollCts = cts;
 
-        _ = Task.Run(async () =>
+        _pollTask = Task.Run(async () =>
         {
-            while (!cts.IsCancellationRequested)
+            while (!token.IsCancellationRequested)
             {
                 try
                 {
@@ -119,16 +132,22 @@ public sealed class MediaSessionService : IDisposable
                         RaiseChanged();
                     }
                 }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
                 catch { }
 
-                try { await Task.Delay(1000, cts.Token); }
-                catch (OperationCanceledException) { break; }
+                try { await Task.Delay(1000, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             }
         });
     }
 
     public async Task<TrackInfo?> GetCurrentTrackAsync()
     {
+        if (_disposed) return null;
+
         try
         {
             var session = SelectSession();
@@ -276,7 +295,7 @@ public sealed class MediaSessionService : IDisposable
         RaiseChanged();
     }
 
-        public async Task VolumeUpAsync() => await Task.Run(() => SimulateKey(0xAF));
+    public async Task VolumeUpAsync() => await Task.Run(() => SimulateKey(0xAF));
     public async Task VolumeDownAsync() => await Task.Run(() => SimulateKey(0xAE));
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -292,6 +311,8 @@ public sealed class MediaSessionService : IDisposable
 
     private async Task SendAsync(Func<GlobalSystemMediaTransportControlsSession, Windows.Foundation.IAsyncOperation<bool>> command)
     {
+        if (_disposed) return;
+
         try
         {
             var session = SelectSession();
@@ -314,10 +335,16 @@ public sealed class MediaSessionService : IDisposable
         RaiseChanged();
     }
 
-    private void RaiseChanged() => MediaChanged?.Invoke(this, EventArgs.Empty);
+    private void RaiseChanged()
+    {
+        if (!_disposed) MediaChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+
         try
         {
             if (_subscribedSession is not null)
@@ -328,9 +355,38 @@ public sealed class MediaSessionService : IDisposable
             }
         }
         catch { }
+        _subscribedSession = null;
+        _selectedSession = null;
+        _cachedThumb = null;
+        _manager = null;
 
-        _pollCts?.Cancel();
-        _pollCts?.Dispose();
+        // Cancel now, but do not dispose the source while the polling task may still
+        // be unwinding. The token was captured before the task started, and disposal
+        // is deferred until that task has completed.
+        var cts = _pollCts;
+        var pollTask = _pollTask;
         _pollCts = null;
+        _pollTask = null;
+
+        if (cts is null) return;
+
+        try { cts.Cancel(); } catch (ObjectDisposedException) { }
+
+        if (pollTask is null || pollTask.IsCompleted)
+        {
+            cts.Dispose();
+        }
+        else
+        {
+            _ = pollTask.ContinueWith(
+                completed =>
+                {
+                    _ = completed.Exception; // Observe a possible background fault.
+                    cts.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 }

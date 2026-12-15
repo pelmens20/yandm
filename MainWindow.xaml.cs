@@ -18,6 +18,11 @@ public partial class MainWindow : Window
     private readonly HistoryService _history = new();
     private readonly TrayService _tray;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    private readonly SemaphoreSlim _historyMaintenanceLock = new(1, 1);
+    private readonly System.Windows.Threading.DispatcherTimer _historyMaintenanceTimer = new()
+    {
+        Interval = TimeSpan.FromHours(24)
+    };
 
     private string _activeIdentity = "";
     private long _activeTrackId;
@@ -47,6 +52,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => UpdateProgressWidths();
         LocationChanged += (_, _) => { /* saved on close */ };
         _hotkeys = new HotkeyService(this);
+        _historyMaintenanceTimer.Tick += async (_, _) => await RunHistoryMaintenanceAsync();
 
         YandexMusicController.Services.MediaCommands.PreviousHandler = _media.PreviousAsync;
         YandexMusicController.Services.MediaCommands.NextHandler = _media.NextAsync;
@@ -90,6 +96,8 @@ public partial class MainWindow : Window
                 await _media.InitializeAsync();
                 MediaSourceStatus.Text = _media.Status;
                 await RefreshTrackAsync();
+                await RunHistoryMaintenanceAsync();
+                _historyMaintenanceTimer.Start();
                 _media.StartPolling();
                 UpdateStatisticsCoverageHint();
 
@@ -288,14 +296,13 @@ public partial class MainWindow : Window
                 _currentArtist = info.Artist;
 
                 var settings = SettingsService.Current;
-                var suppress = settings.SuppressNotificationsWhenFullscreen && FullscreenDetect.IsForegroundFullscreen();
-                if (!suppress)
-                {
-                    if (settings.ShowToastOnTrackChange)
-                        ToastWindow.ShowTrack(info.Title, info.Artist);
-                    if (settings.ShowBalloonOnTrackChange)
-                        _tray.ShowTrack(info.Title, info.Artist);
-                }
+                // Keep the compact track popup visible in borderless fullscreen.
+                // The fullscreen preference suppresses only the tray balloon.
+                var suppressBalloon = settings.SuppressNotificationsWhenFullscreen && FullscreenDetect.IsForegroundFullscreen();
+                if (settings.ShowToastOnTrackChange)
+                    ToastWindow.ShowTrack(info.Title, info.Artist);
+                if (settings.ShowBalloonOnTrackChange && !suppressBalloon)
+                    _tray.ShowTrack(info.Title, info.Artist);
 
                 AnimateTrackChange();
                 if (HistoryView.Visibility == Visibility.Visible)
@@ -369,6 +376,36 @@ public partial class MainWindow : Window
             FooterStatus.Text = "Ошибка обновления: " + ex.Message;
         }
         finally { _refreshLock.Release(); }
+    }
+
+    private async Task RunHistoryMaintenanceAsync()
+    {
+        if (!await _historyMaintenanceLock.WaitAsync(0)) return;
+        try
+        {
+            var result = await _history.CleanupExpiredDataAsync();
+            var removed = result.Tracks + result.Sessions + result.DailyEntries;
+            if (removed == 0) return;
+
+            var backupName = string.IsNullOrWhiteSpace(result.BackupPath)
+                ? "не создана"
+                : Path.GetFileName(result.BackupPath);
+            LogService.Info($"Automatic history cleanup: tracks={result.Tracks}, sessions={result.Sessions}, daily={result.DailyEntries}; backup={backupName}");
+            FooterStatus.Text = $"Автоочистка: треков — {result.Tracks}, сеансов — {result.Sessions}, дневных записей — {result.DailyEntries}. Копия: {backupName}";
+
+            if (HistoryView.Visibility == Visibility.Visible) await LoadHistoryAsync();
+            if (StatisticsView.Visibility == Visibility.Visible) await LoadStatisticsAsync();
+        }
+        catch (Exception ex)
+        {
+            // Failed backup or cleanup must not prevent startup or playback tracking.
+            LogService.Error("Automatic history cleanup failed", ex);
+            FooterStatus.Text = "Автоочистка истории не выполнена: " + ex.Message;
+        }
+        finally
+        {
+            _historyMaintenanceLock.Release();
+        }
     }
 
     private void ApplyTrackToUi(TrackInfo? info)
@@ -876,6 +913,7 @@ public partial class MainWindow : Window
     {
         if (_cleanedUp) return;
         _cleanedUp = true;
+        _historyMaintenanceTimer.Stop();
 
         try { SaveWindowBounds(); }
         catch (Exception ex) { LogService.Warn("Window bounds save during shutdown failed: " + ex.Message); }

@@ -236,6 +236,67 @@ def test_favorite_and_analytics_aggregate():
     print("PASS: local favorites, daily aggregates and database integrity")
 
 
+def cleanup_expired(db, now):
+    """Mirror HistoryService retention: 30-day tracks/daily stats, 15-day closed sessions."""
+    history_cutoff = (now - timedelta(days=30)).isoformat()
+    session_cutoff = (now - timedelta(days=15)).isoformat()
+    daily_cutoff = (now.date() - timedelta(days=29)).strftime("%Y-%m-%d")
+    sessions = db.execute("""DELETE FROM ListeningSessions
+        WHERE (EndedUtc IS NOT NULL AND julianday(EndedUtc) < julianday(?))
+           OR TrackId IN (SELECT t.Id FROM Tracks t WHERE julianday(t.LastPlayedUtc) < julianday(?)
+               AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=t.Id AND active.EndedUtc IS NULL))""",
+        (session_cutoff, history_cutoff)).rowcount
+    daily = db.execute("""DELETE FROM DailyListening
+        WHERE PlayDateUtc < ?
+           OR TrackId IN (SELECT t.Id FROM Tracks t WHERE julianday(t.LastPlayedUtc) < julianday(?)
+               AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=t.Id AND active.EndedUtc IS NULL))""",
+        (daily_cutoff, history_cutoff)).rowcount
+    tracks = db.execute("""DELETE FROM Tracks WHERE julianday(LastPlayedUtc) < julianday(?)
+        AND NOT EXISTS (SELECT 1 FROM ListeningSessions active WHERE active.TrackId=Tracks.Id AND active.EndedUtc IS NULL)""",
+        (history_cutoff,)).rowcount
+    return tracks, sessions, daily
+
+
+def test_automatic_history_retention_30_and_15_days():
+    db = make_connection()
+    db.execute("ALTER TABLE Tracks ADD COLUMN IsFavorite INTEGER NOT NULL DEFAULT 0")
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
+    active_track = add_track(db, "Recent track", "Artist", (now - timedelta(days=20)).isoformat())
+    expired_track = add_track(db, "Expired track", "Artist", (now - timedelta(days=31)).isoformat())
+    live_track = add_track(db, "Long-running live track", "Artist", (now - timedelta(days=31)).isoformat())
+
+    old_session = start_session(db, active_track, now - timedelta(days=16))
+    db.execute("UPDATE ListeningSessions SET EndedUtc=? WHERE Id=?",
+               ((now - timedelta(days=16) + timedelta(minutes=3)).isoformat(), old_session))
+    recent_session = start_session(db, active_track, now - timedelta(days=14))
+    db.execute("UPDATE ListeningSessions SET EndedUtc=? WHERE Id=?",
+               ((now - timedelta(days=14) + timedelta(minutes=3)).isoformat(), recent_session))
+    expired_track_session = start_session(db, expired_track, now - timedelta(days=31))
+    live_session = start_session(db, live_track, now - timedelta(days=31))  # deliberately left open
+    db.execute("UPDATE ListeningSessions SET EndedUtc=? WHERE Id=?",
+               ((now - timedelta(days=31) + timedelta(minutes=3)).isoformat(), expired_track_session))
+
+    # Isolate the explicit daily-retention fixtures from session-start aggregates.
+    db.execute("DELETE FROM DailyListening")
+    db.executemany("INSERT INTO DailyListening(PlayDateUtc,TrackId,PlayCount,TotalSeconds) VALUES(?,?,1,60)", [
+        ((now.date() - timedelta(days=31)).strftime("%Y-%m-%d"), active_track),
+        ((now.date() - timedelta(days=20)).strftime("%Y-%m-%d"), active_track),
+        ((now.date() - timedelta(days=20)).strftime("%Y-%m-%d"), expired_track),
+    ])
+
+    removed_tracks, removed_sessions, removed_daily = cleanup_expired(db, now)
+    assert removed_tracks == 1, removed_tracks
+    assert removed_sessions == 2, removed_sessions
+    assert removed_daily == 2, removed_daily
+    assert db.execute("SELECT COUNT(*) FROM Tracks").fetchone()[0] == 2
+    assert db.execute("SELECT Id FROM ListeningSessions ORDER BY Id").fetchall() == [(recent_session,), (live_session,)]
+    assert db.execute("SELECT PlayDateUtc FROM DailyListening").fetchall() == [
+        ((now.date() - timedelta(days=20)).strftime("%Y-%m-%d"),)
+    ]
+    assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    print("PASS: retention cutoffs and protection of an active session/track")
+
+
 if __name__ == "__main__":
     test_legacy_v06_totals_and_favorite_migration()
     test_old_history_migration_transaction()
@@ -244,4 +305,5 @@ if __name__ == "__main__":
     test_atomic_delete_contract_and_backup_integrity()
     test_history_sort_orders()
     test_favorite_and_analytics_aggregate()
+    test_automatic_history_retention_30_and_15_days()
     print("ALL SQLITE REGRESSION TESTS PASSED")

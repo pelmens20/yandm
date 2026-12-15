@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 required = [
     'YandexMusicController.csproj', 'App.xaml', 'App.xaml.cs',
-    'MainWindow.xaml', 'MainWindow.xaml.cs', 'MiniPlayerWindow.xaml',
+    'MainWindow.xaml', 'MainWindow.xaml.cs', 'MiniPlayerWindow.xaml', 'ToastWindow.xaml.cs', 'Services/FullscreenDetect.cs',
     'MiniPlayerWindow.xaml.cs', 'Services/MediaSessionService.cs',
     'Services/HotkeyService.cs', 'Services/HistoryService.cs',
     'Services/StartupService.cs', 'Services/TrayService.cs',
@@ -38,7 +38,9 @@ for token in ['RegisterHotKey', 'UnregisterHotKey', 'конфликт: комб�
 history = (ROOT / 'Services/HistoryService.cs').read_text(encoding='utf-8')
 for token in ['TouchTrackAsync', 'StartListeningSessionAsync', 'AddSessionListeningTimeAsync',
               'EndListeningSessionAsync', 'GetDailyStatsAsync', 'GetCalendarDaysAsync',
-              'CreateBackupAsync', 'RestoreBackupAsync', 'UNIQUE(Title, Artist)', 'DailyListening']:
+              'CreateBackupAsync', 'RestoreBackupAsync', 'UNIQUE(Title, Artist)', 'DailyListening',
+              'CleanupExpiredDataAsync', 'HistoryRetentionDays = 30', 'SessionRetentionDays = 15',
+              'before-auto-cleanup-', 'julianday(LastPlayedUtc)']:
     assert token in history, f'Missing history feature: {token}'
 assert '"name" => "Title COLLATE NOCASE ASC, Artist COLLATE NOCASE ASC"' in history, 'History must support case-insensitive title sort'
 
@@ -55,6 +57,19 @@ assert 'new Microsoft.Win32.SaveFileDialog' in main_code
 assert 'new Microsoft.Win32.OpenFileDialog' in main_code
 assert not re.search(r'new\s+(?:SaveFileDialog|OpenFileDialog)\b', main_code)
 assert 'sender is System.Windows.Controls.Button button' in main_code
+track_change_start = main_code.index('if (trackChanged)')
+track_change_end = main_code.index('else if (identity.Length == 0)', track_change_start)
+track_change_code = main_code[track_change_start:track_change_end]
+assert 'if (settings.ShowToastOnTrackChange)' in track_change_code
+assert 'ToastWindow.ShowTrack(info.Title, info.Artist);' in track_change_code
+assert 'if (!suppress)' not in track_change_code, 'Fullscreen suppression must not hide the track toast'
+assert 'if (settings.ShowBalloonOnTrackChange && !suppressBalloon)' in track_change_code
+assert 'RunHistoryMaintenanceAsync' in main_code and '_historyMaintenanceTimer.Start()' in main_code
+cleanup_start = history.index('CleanupExpiredDataAsync')
+cleanup_end = history.index('// Compatibility method for older callers.', cleanup_start)
+cleanup_code = history[cleanup_start:cleanup_end]
+assert cleanup_code.index('CreateBackupAsync') < cleanup_code.index('using var tx'), 'Automatic deletion must back up first'
+assert 'EndedUtc IS NULL' in cleanup_code, 'An active session must protect its track from retention deletion'
 
 theme = (ROOT / 'Services/ThemeService.cs').read_text(encoding='utf-8')
 assert 'ThemePalette' in theme
@@ -66,7 +81,7 @@ assert 'System.Windows.Media' in theme or 'using System.Windows.Media' in theme
 # v1.1 visual contract: opaque crisp surface, with no album-art blur or acrylic veil.
 main_xaml = (ROOT / 'MainWindow.xaml').read_text(encoding='utf-8')
 assert 'BlurEffect' not in main_xaml and 'BgArt' not in main_xaml, 'Main player must not apply a blurred album-art background'
-assert 'Background="{StaticResource WindowBg}"' in main_xaml
+assert 'Background="{DynamicResource WindowBg}"' in main_xaml or 'Background="{StaticResource WindowBg}"' in main_xaml
 assert 'SnapsToDevicePixels="True"' in main_xaml and 'TextOptions.TextFormattingMode="Display"' in main_xaml
 assert 'RenderOptions.BitmapScalingMode="HighQuality"' in main_xaml
 assert 'VisualizerHost' in main_xaml and 'MiniPlayerBtn' in main_xaml
@@ -104,6 +119,12 @@ assert 'private async Task LoadStatisticsAsync()' in main_code
 assert 'GetTopArtistsAsync(20)' in main_code and 'GetCalendarDaysAsync' in main_code
 mini_code = (ROOT / 'MiniPlayerWindow.xaml.cs').read_text(encoding='utf-8')
 mini_xaml = (ROOT / 'MiniPlayerWindow.xaml').read_text(encoding='utf-8')
+fullscreen = (ROOT / 'Services/FullscreenDetect.cs').read_text(encoding='utf-8')
+toast_code = (ROOT / 'ToastWindow.xaml.cs').read_text(encoding='utf-8')
+assert 'GetForegroundMonitorBounds' in fullscreen and 'GetWindowThreadProcessId' in fullscreen
+assert 'GetForegroundMonitorBounds' in toast_code and 'GetDpiForWindow' in toast_code
+assert 'HwndTopMost, x, y, 0, 0' in toast_code
+assert 'окно трека остаётся' in main_xaml
 for token in ['MiniPlayerLeft', 'MiniPlayerTop', 'MiniPlayerWidth', 'MiniPlayerHeight', 'MiniPlayerTopmost']:
     assert token in mini_code and token in (ROOT / 'Services/SettingsService.cs').read_text(encoding='utf-8')
 assert 'ResizeMode="CanResizeWithGrip"' in mini_xaml and 'PinButton_Click' in mini_xaml
@@ -113,11 +134,12 @@ assert 'StatisticsView.Visibility == Visibility.Visible' in main_code
 
 # Build scripts and CI version must agree.
 project = (ROOT / 'YandexMusicController.csproj').read_text(encoding='utf-8')
-assert '<Version>1.2.0-Aether</Version>' in project
+assert '<Version>1.2.1-Aether</Version>' in project
 assert 'Publishing Yandex Music Controller' in (ROOT / 'start.bat').read_text(encoding='utf-8')
 assert 'Version=' in (ROOT / 'build.ps1').read_text(encoding='utf-8')
 workflow = (ROOT / '.github/workflows/windows-build.yml').read_text(encoding='utf-8')
 assert 'dotnet-version: 10.0.x' in workflow
+assert 'pull_request:' in workflow
 
 build_script = (ROOT / 'build.ps1').read_text(encoding='utf-8')
 assert 'tests\\static_smoke.py' in build_script and 'tests\\sqlite_migration_smoke.py' in build_script

@@ -137,6 +137,12 @@ public static class ThemeService
             app.Resources["ProgressTrack"]     = new SolidColorBrush(palette.ProgressTrack);
             app.Resources["Success"]           = new SolidColorBrush(palette.Success);
             app.Resources["Danger"]            = new SolidColorBrush(palette.Danger);
+            app.Resources["ControlBg"] = new SolidColorBrush(palette.PanelBgElevated);
+            app.Resources["ControlBorder"] = new SolidColorBrush(palette.BorderSubtle);
+            app.Resources["CardInset"] = new SolidColorBrush(palette.PanelBg);
+            app.Resources["TableAlt"] = new SolidColorBrush(palette.WindowBg);
+            app.Resources["AccentForeground"] = new SolidColorBrush(palette.WindowBg);
+            app.Resources["TextSoft"] = new SolidColorBrush(palette.TextMuted);
 
             LogService.Info($"Aether theme applied: {palette.DisplayName}");
         }
@@ -176,6 +182,12 @@ public static class ThemeService
                 (byte)Math.Min(255, c.B + 10)));
             app.Resources["AccentSoft"]   = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x33, c.R, c.G, c.B));
             app.Resources["ProgressFill"] = new SolidColorBrush(c);
+            app.Resources["ControlBg"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x22, 0x30));
+            app.Resources["ControlBorder"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x31, 0x40));
+            app.Resources["CardInset"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x15, 0x1A, 0x22));
+            app.Resources["TableAlt"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x0B, 0x0E, 0x13));
+            app.Resources["AccentForeground"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x11, 0x13, 0x18));
+            app.Resources["TextSoft"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x9A, 0xA3, 0xB2));
         }
         catch (Exception ex)
         {
