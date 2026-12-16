@@ -12,8 +12,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <IncludeWindowsSDKRefFrameworkReferences>true</IncludeWindowsSDKRefFrameworkReferences>
-    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;**/backup-*/**;**/.backup-*/**;**/.git/**</DefaultItemExcludes>
-    <Version>1.2.1-Aether</Version>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**;tests/**;**/backup-*/**;**/.backup-*/**;**/.git/**</DefaultItemExcludes>
+    <Version>1.2.2-Aether</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,15 +31,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Python regression scripts are not application content. -->
-    <Compile Remove="tests/**/*.cs" />
-    <Page Remove="tests/**/*.xaml" />
-    <None Remove="tests/**/*" />
-    <EmbeddedResource Remove="tests/**/*" />
-    <Content Remove="tests/**/*" />
+    <Compile Remove="tests\**\*" />
+    <None Remove="tests\**\*" />
+    <Page Remove="tests\**\*" />
+    <EmbeddedResource Remove="tests\**\*" />
+    <Content Remove="tests\**\*" />
 
-    <!-- Keep accidental local recovery snapshots out of WPF and C# compilation.
-         This is the guard that prevents duplicate x:Class and partial classes. -->
+    <!-- Exclude accidental snapshots and repository metadata from WPF/C# globs. -->
     <Compile Remove="**/backup-*/**/*.cs;**/.backup-*/**/*.cs" />
     <Page Remove="**/backup-*/**/*.xaml;**/.backup-*/**/*.xaml" />
     <None Remove="**/backup-*/**;**/.backup-*/**;**/.git/**" />

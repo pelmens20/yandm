@@ -1,4 +1,4 @@
-"""Source-level regression checks for the 1.2.1-Aether hotfix.
+"""Source-level regression checks for the 1.2.2-Aether overlay hotfix.
 
 These checks complement, but do not replace, a Windows WPF build and live GSMTC tests.
 Run from the repository root: python tests/hotfix_source_smoke.py
@@ -43,6 +43,31 @@ class FullscreenOverlayTests(unittest.TestCase):
         self.assertIn("bounds.Top + margin", self.toast)
         self.assertIn("var work = SystemParameters.WorkArea;", self.toast)
         self.assertIn("work.Right - width - 16", self.toast)
+
+    def test_toast_uses_wpf_window_lifecycle_and_does_not_call_showwindow(self):
+        self.assertIn("if (!toast.IsVisible)", self.toast)
+        self.assertIn("toast.Show();", self.toast)
+        self.assertNotIn("extern bool ShowWindow", self.toast)
+        self.assertNotIn("ShowWindow(hwnd", self.toast)
+        self.assertNotIn("toast.Visibility = Visibility.Visible", self.toast)
+        self.assertIn("ShowActivated = false", self.toast)
+
+    def test_old_fade_out_cannot_hide_a_newer_track_toast(self):
+        self.assertIn("private long _displayVersion;", self.toast)
+        self.assertIn("toast._displayVersion++;", self.toast)
+        self.assertIn("if (displayVersion != _displayVersion) return;", self.toast)
+
+    def test_topmost_window_is_click_through_and_does_not_activate(self):
+        self.assertIn("WsExNoActivate", self.toast)
+        self.assertIn("WsExTransparent", self.toast)
+        self.assertIn("SwpNoActivate", self.toast)
+        self.assertIn("HwndTopMost", self.toast)
+        self.assertIn("toast.ApplyOverlayStyles();", self.toast)
+
+    def test_show_path_writes_actionable_diagnostics(self):
+        self.assertIn("Track toast displayed using the WPF window lifecycle.", self.toast)
+        self.assertIn("Track toast could not be displayed.", self.toast)
+        self.assertIn("Win32 error", self.toast)
 
     def test_legacy_static_smoke_contract_is_compatible(self):
         # Older patch generations assert these exact API names. Keep aliases
@@ -125,12 +150,12 @@ class ReleaseMetadataTests(unittest.TestCase):
         launcher = (ROOT / "start.bat").read_text(encoding="ascii")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("<Version>1.2.1-Aether</Version>", project)
-        self.assertIn("1.2.1-Aether", workflow)
-        self.assertIn("1.2.1-Aether", build)
-        self.assertIn("1.2.1-Aether", launcher)
-        self.assertIn("Yandex Music Controller 1.2.1-Aether", readme)
-        self.assertIn("## 1.2.1-Aether", changelog)
+        self.assertIn("<Version>1.2.2-Aether</Version>", project)
+        self.assertIn("1.2.2-Aether", workflow)
+        self.assertIn("1.2.2-Aether", build)
+        self.assertIn("1.2.2-Aether", launcher)
+        self.assertIn("Yandex Music Controller 1.2.2-Aether", readme)
+        self.assertIn("## 1.2.2-Aether", changelog)
         self.assertIn("tests\\hotfix_source_smoke.py", build)
         self.assertIn("python .\\tests\\hotfix_source_smoke.py", workflow)
 

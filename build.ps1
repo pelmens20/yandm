@@ -54,7 +54,7 @@ function Find-UsablePython {
 $python = Find-UsablePython
 if ($python) {
     Write-Host "Using $($python.DisplayName): $($python.VersionText)" -ForegroundColor DarkCyan
-    foreach ($test in @('tests\project_structure_smoke.py', 'tests\static_smoke.py', 'tests\sqlite_migration_smoke.py', 'tests\hotfix_source_smoke.py', 'tests\visual_refresh_smoke.py')) {
+    foreach ($test in @('tests\project_structure_smoke.py', 'tests\static_smoke.py', 'tests\sqlite_migration_smoke.py', 'tests\hotfix_source_smoke.py', 'tests\toast_overlay_smoke.py', 'tests\visual_refresh_smoke.py')) {
         Write-Host "Running $test..." -ForegroundColor DarkCyan
         $testArgs = @()
         $testArgs += $python.PrefixArgs
@@ -67,15 +67,10 @@ else {
     Write-Warning 'A working Python 3 interpreter was not found (the Microsoft Store alias does not count). Optional Python regression tests are skipped. Install Python 3 and run tests manually if you want to execute them.'
 }
 
-$runningApp = Get-Process -Name 'YandexMusicController' -ErrorAction SilentlyContinue
-if ($runningApp) {
-    throw 'Close Yandex Music Controller first (including its tray process), then run build.ps1 again. The running EXE can lock publish output.'
-}
-
-Write-Host "Building Yandex Music Controller 1.2.1-Aether for Windows x64 with .NET SDK $sdkVersionText..." -ForegroundColor Cyan
+Write-Host "Building Yandex Music Controller 1.2.2-Aether for Windows x64 with .NET SDK $sdkVersionText..." -ForegroundColor Cyan
 & dotnet publish .\YandexMusicController.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:Version=1.2.1-Aether -o .\publish
+  -p:Version=1.2.2-Aether -o .\publish
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
 $exe = Join-Path $PSScriptRoot 'publish\YandexMusicController.exe'

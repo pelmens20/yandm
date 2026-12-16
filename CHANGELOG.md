@@ -1,12 +1,19 @@
 # Changelog
 
-## Aether Premium visual refresh and packaging repair — 2026-12-15
+## 1.2.2-Aether — 2026-12-15
+- Corrected the WPF toast lifecycle: use `Window.Show()` instead of calling Win32 `ShowWindow` directly.
+- Keep the notification non-activating and click-through while reasserting `HWND_TOPMOST` during its display interval.
+- Preserve foreground-monitor placement and DPI handling for borderless fullscreen games.
+- Guard the fade-out animation with a display generation so rapid track changes cannot hide a newer toast.
+- Add actionable logging for toast dispatch, display, monitor placement and Win32 z-order failures.
+- Add dedicated overlay regression checks and run the complete source/database suite in local build and CI.
+- Qualify `System.Windows.Application` explicitly in the toast dispatcher to resolve the WPF/Windows Forms `Application` ambiguity reported by the Windows compiler (CS0104).
+
+## Aether Premium visual refresh — 2026-12-15
 - Unified semantic color tokens; palette-linked surfaces now use DynamicResource so all themes update consistently.
-- Refined the main player proportions, album artwork, typography, navigation, history rows, mini-player and track toast.
-- Fixed duplicate WPF generated classes caused by recovery snapshots being picked up by SDK default item globs.
-- Added explicit MSBuild exclusions for backup snapshots and Git metadata.
-- Added project-structure regression checks; local and CI builds now run all five smoke suites.
-- Updated GitHub Actions majors and synchronized the visible launcher version with 1.2.1-Aether.
+- Refined the main player proportions, album artwork, typography, navigation surface and table row spacing.
+- Restyled the floating mini-player and track toast to share the same crisp, dark premium surface system.
+- Added `tests/visual_refresh_smoke.py` and wired it into the local PowerShell build checks.
 - Preserved playback logic, keyboard shortcuts, history sorting, SQLite data and user settings.
 
 

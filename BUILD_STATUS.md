@@ -1,17 +1,17 @@
-# Build status — v1.2.1-Aether
+# Build status — v1.2.2-Aether
 
 ## Included changes
-- Premium dark visual refresh with a shared dynamic palette across the main window, history table, mini-player and track toast.
-- Borderless-fullscreen toast placement follows the foreground monitor and accounts for per-window DPI. The fullscreen preference suppresses the tray balloon, not the in-game toast.
-- Automatic backup-first history maintenance: track history and daily aggregates are retained for 30 days; closed detailed sessions for 15 days. Active sessions protect their tracks.
-- GSMTC polling cancellation and shutdown lifetime safeguards.
-- Explicit MSBuild exclusions prevent recovery snapshots and Git metadata from being compiled as application files.
-- Local build and Windows CI run project-structure, static UI, SQLite, hotfix and visual regression suites.
+- Track notifications use the WPF `Window.Show()` lifecycle; the previous direct `ShowWindow` path is removed.
+- The toast remains non-activating and click-through, with `HWND_TOPMOST` reasserted during its short display interval.
+- Foreground game monitor placement and per-monitor DPI logic are preserved.
+- A display-generation guard prevents an older fade-out animation from hiding a newer notification.
+- Toast failures are logged without track metadata to `%LOCALAPPDATA%\YandexMusicController\logs\app.log`.
+- The toast dispatcher explicitly references `System.Windows.Application`, avoiding CS0104 ambiguity with `System.Windows.Forms.Application`.
+- Existing GSMTC playback, tray, SQLite history, statistics and settings remain unchanged.
 
-## Validation status
-- Python source, XAML/XML, structure and SQLite regression suites are executed in the packaging environment.
-- Windows self-contained `win-x64` publish is configured in `build.ps1` and GitHub Actions.
-- WPF compilation, WinRT GSMTC behaviour, tray integration and mixed-DPI overlay behaviour still require a Windows 10/11 machine; they are not claimed as tested by the Linux packaging run.
+## Validation
+- Source/XML, UI wiring, SQLite migration, overlay contract, polling lifetime and visual style tests are included in the local build and Windows CI workflow.
+- Python source and SQLite tests can run in this environment. A Windows WPF publish and live in-game overlay check still require Windows 10/11.
 
-## Important fullscreen limitation
-An external WPF window cannot be guaranteed to appear above an application's exclusive DirectX fullscreen surface. The popup is designed for normal desktop windows and borderless fullscreen. For exclusive fullscreen, use the game's borderless/windowed fullscreen mode.
+## Display limitation
+An external desktop window cannot be guaranteed above exclusive DirectX fullscreen or a game/driver path that bypasses normal DWM z-order. Use the game's **Borderless / Fullscreen Windowed** mode. The toast is topmost, non-activating and mouse-click-through; it does not inject code into the game.

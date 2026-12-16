@@ -1,15 +1,22 @@
-# Yandex Music Controller 1.2.1-Aether
+# Yandex Music Controller 1.2.2-Aether
 
 Локальный Windows-пульт для настольной Яндекс Музыки. Приложение управляет медиасеансом через Windows Global System Media Transport Controls (GSMTC), использует локальную SQLite-базу и не отправляет историю прослушивания на внешние серверы. Закрытые API Яндекс Музыки не используются.
 
 **Подготовлен для встраивания в оболочку [Aether](AETHER_INTEGRATION.md)** (геймерский Desktop Environment). Добавлены полноценные Theme Packs: Warhammer 40k, Crimson, Warface.
+
+## Что нового в 1.2.2-Aether
+
+- Исправлен жизненный цикл всплывающего окна: показ выполняется через штатный `Window.Show()`, а не прямым `ShowWindow`.
+- Всплывающее окно остаётся поверх обычных окон и borderless-игр, не активируется и пропускает клики к игре.
+- Удержание `HWND_TOPMOST` и положение на активном мониторе повторно проверяются, ошибки Win32 записываются в журнал.
+- Исправлена гонка анимаций: быстрое переключение треков больше не позволяет старому таймеру скрыть новое уведомление.
 
 ## Aether Premium visual refresh
 
 - Единая адаптивная палитра для Classic, Warhammer 40k, Crimson и Warface.
 - Обновлены главное окно, навигация, обложка, кнопки, история, мини-плеер и уведомления.
 - Сохранены локальное управление GSMTC, история SQLite, горячие клавиши и пользовательские настройки.
-- Дополнительная проверка внешнего контракта: `python .\tests\visual_refresh_smoke.py`.
+- Дополнительные проверки: структура проекта, WPF overlay, XAML, миграции SQLite и визуальные стили.
 
 ## Что нового в 1.2.1-Aether
 
@@ -50,9 +57,8 @@
 
 1. Распакуйте архив в отдельную папку.
 2. Установите .NET SDK 8.0 или новее.
-3. Запустите `start.bat`. Он вызывает `build.ps1`, собирает self-contained Windows x64 приложение в `publish\` и запускает его в фоне.
-4. При наличии Python 3 сборщик запускает пять регрессионных наборов: структуру проекта, XAML/обработчики, миграции SQLite, исправления полноэкранного toast/GSMTC и визуальную тему. Если Python отсутствует или доступен только ярлык Microsoft Store, эти дополнительные проверки пропускаются; компиляция .NET остаётся обязательной.
-5. Перед сборкой полностью закройте приложение, включая значок в системном трее: запущенный EXE может блокировать замену файла в `publish\`.
+3. Запустите `start.bat`.
+4. Скрипт сначала проверяет наличие настоящего интерпретатора Python 3 (проверяет `py -3`, `python3`, затем `python`). Если найден — запускает шесть наборов: `project_structure_smoke.py`, `static_smoke.py`, `sqlite_migration_smoke.py`, `hotfix_source_smoke.py`, `toast_overlay_smoke.py` и `visual_refresh_smoke.py`. Если Python отсутствует или вместо него доступен только ярлык Microsoft Store, необязательные Python-тесты пропускаются, а публикация .NET-приложения продолжается. Затем создаётся self-contained Windows x64 приложение в `publish\`.
 
 Прямой вызов PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1`.
 
@@ -77,11 +83,8 @@
 Выполните из корня проекта:
 
 ```powershell
-python .\tests\project_structure_smoke.py
 python .\tests\static_smoke.py
 python .\tests\sqlite_migration_smoke.py
-python .\tests\hotfix_source_smoke.py
-python .\tests\visual_refresh_smoke.py
 ```
 
 Windows CI workflow находится в `.github/workflows/windows-build.yml` и публикует self-contained сборку `win-x64`. Реальную компиляцию WPF и проверку GSMTC следует выполнять на Windows.

@@ -301,6 +301,8 @@ public partial class MainWindow : Window
                 var suppressBalloon = settings.SuppressNotificationsWhenFullscreen && FullscreenDetect.IsForegroundFullscreen();
                 if (settings.ShowToastOnTrackChange)
                     ToastWindow.ShowTrack(info.Title, info.Artist);
+                else
+                    LogService.Info("Track toast skipped: disabled in settings.");
                 if (settings.ShowBalloonOnTrackChange && !suppressBalloon)
                     _tray.ShowTrack(info.Title, info.Artist);
 

@@ -6,8 +6,3 @@ publish/
 *.suo
 __pycache__/
 *.py[cod]
-
-# Local recovery snapshots and release outputs
-backup-*/
-.backup-*/
-.git-worktrees/

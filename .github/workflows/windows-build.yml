@@ -24,13 +24,14 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - name: Run source, packaging and database regression tests
+      - name: Run source and database regression tests
         shell: pwsh
         run: |
           python .\tests\project_structure_smoke.py
           python .\tests\static_smoke.py
           python .\tests\sqlite_migration_smoke.py
           python .\tests\hotfix_source_smoke.py
+          python .\tests\toast_overlay_smoke.py
           python .\tests\visual_refresh_smoke.py
       - name: Publish self-contained Windows x64 app
         run: >-
@@ -38,12 +39,12 @@ jobs:
           -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:Version=1.2.1-Aether
+          -p:Version=1.2.2-Aether
           -o .\publish
       - name: Upload executable artifact
         uses: actions/upload-artifact@v7
         with:
-          name: YandexMusicController-1.2.1-Aether-win-x64
+          name: YandexMusicController-1.2.2-Aether-win-x64
           path: publish\
           if-no-files-found: error
           retention-days: 14

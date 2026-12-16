@@ -1,24 +1,28 @@
-# QA report — 1.2.1-Aether clean source package
+# QA-отчёт — Yandex Music Controller 1.2.2-Aether
 
-## Defect found and fixed
-The archive contained `backup-visual-refresh-20261215-083742` under the project root. That directory duplicated `App.xaml`, `MainWindow.xaml`, `MiniPlayerWindow.xaml`, `ToastWindow.xaml` and `Services/ThemeService.cs`. WPF/MSBuild default item globs could compile the backup copies along with the live files, producing duplicate `x:Class`, `x:Name`, `InitializeComponent`, `IComponentConnector` and C# type/member definitions. The duplicate errors were a packaging/source-layout defect, not a .NET SDK defect.
+## Исправление всплывающего уведомления
 
-The clean package removes recovery snapshots and obsolete patch scripts, and adds explicit SDK exclusions for backup folders and `.git`.
+Старый вариант вручную показывал HWND через `ShowWindow`, не вызывая стандартный `Window.Show()` WPF. Теперь WPF управляет видимостью и жизненным циклом окна, а Win32 используется только для `HWND_TOPMOST`, размещения на мониторе и получения DPI.
 
-## Additional corrections
-- Synchronized `start.bat` with `1.2.1-Aether`.
-- Updated GitHub Actions to current official major versions: checkout v7, setup-python v7, setup-dotnet v6 and upload-artifact v7.
-- CI and the local build run all five regression suites.
-- The build now stops with a clear message when the application process is still running and may lock the publish EXE.
-- Removed duplicate root-level `visual_refresh_smoke.py`; the maintained copy remains in `tests/`.
+Окно по-прежнему не активирует себя (`ShowActivated=false`, `WS_EX_NOACTIVATE`) и не перехватывает ввод мыши (`WS_EX_TRANSPARENT`). Повторное выставление topmost выполняется на протяжении времени показа. Добавлена защита от гонки: предыдущая анимация скрытия не может закрыть новое уведомление при быстрой смене треков.
 
-## Checks run in this environment
-- `tests/project_structure_smoke.py` — PASS.
-- `tests/static_smoke.py` — PASS.
-- `tests/sqlite_migration_smoke.py` — PASS.
-- `tests/hotfix_source_smoke.py` — PASS after release metadata/CI synchronization.
-- `tests/visual_refresh_smoke.py` — PASS.
-- XAML files parse as XML and each application entry point declares one `x:Class`.
+Ошибки вывода и Win32 z-order записываются в `%LOCALAPPDATA%\YandexMusicController\logs\app.log`. Названия треков в диагностический журнал не записываются.
 
-## Not run here
-This environment does not have the Windows .NET SDK/WPF toolchain. A self-contained Windows EXE was therefore not rebuilt here. Run `start.bat` on Windows 10/11 with .NET SDK 8 or newer to perform the actual WPF publish and launch. Verify live media-session control and the toast on the intended game/monitor after building.
+Дополнительно устранена ошибка компиляции CS0104: обращение к диспетчеру уведомления теперь явно использует `System.Windows.Application`, чтобы не конфликтовать с `System.Windows.Forms.Application`. Регрессионный тест проверяет эту квалификацию.
+
+## Автоматические проверки
+
+Запускаются из `build.ps1` и Windows CI:
+
+- `tests/project_structure_smoke.py`
+- `tests/static_smoke.py`
+- `tests/sqlite_migration_smoke.py`
+- `tests/hotfix_source_smoke.py`
+- `tests/toast_overlay_smoke.py`
+- `tests/visual_refresh_smoke.py`
+
+Эти тесты проверяют структуру и исходный контракт. Они не могут заменить runtime-проверку WPF поверх конкретной игры. Для окончательного подтверждения нужен запуск собранного приложения на Windows 10/11 и переключение треков в Borderless.
+
+## Ограничение
+
+Эксклюзивный DirectX fullscreen и некоторые драйверные/графические пути могут скрывать сторонние HWND даже при `HWND_TOPMOST`. В таких режимах внешний WPF overlay гарантировать нельзя; требуется Borderless / Fullscreen Windowed.

@@ -134,7 +134,7 @@ assert 'StatisticsView.Visibility == Visibility.Visible' in main_code
 
 # Build scripts and CI version must agree.
 project = (ROOT / 'YandexMusicController.csproj').read_text(encoding='utf-8')
-assert '<Version>1.2.1-Aether</Version>' in project
+assert '<Version>1.2.2-Aether</Version>' in project
 assert 'Publishing Yandex Music Controller' in (ROOT / 'start.bat').read_text(encoding='utf-8')
 assert 'Version=' in (ROOT / 'build.ps1').read_text(encoding='utf-8')
 workflow = (ROOT / '.github/workflows/windows-build.yml').read_text(encoding='utf-8')
