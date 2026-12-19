@@ -1,16 +1,17 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using YandexMusicController.Services;
 
 namespace YandexMusicController;
 
 /// <summary>
-/// Non-activating track toast intended to remain visible above normal desktop
-/// windows and borderless-fullscreen games. WPF owns the window show/hide
-/// lifecycle; Win32 is used only for topmost ordering and monitor placement.
+/// Non-activating track toast with cover art. Intended to stay above desktop
+/// windows and borderless games via HWND_TOPMOST + style flags.
 /// </summary>
 public partial class ToastWindow : Window
 {
@@ -21,6 +22,7 @@ public partial class ToastWindow : Window
     private int _lastTopmostError;
 
     private const int GwlExstyle = -20;
+    private const int WsExTopMost = 0x00000008;
     private const int WsExNoActivate = 0x08000000;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExTransparent = 0x00000020;
@@ -30,6 +32,7 @@ public partial class ToastWindow : Window
     private const uint SwpNoSize = 0x0001;
     private const uint SwpShowWindow = 0x0040;
     private const uint SwpNoOwnerZOrder = 0x0200;
+    private const uint SwpAsyncWindowPos = 0x4000;
     private static readonly IntPtr HwndTopMost = new(-1);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -44,6 +47,9 @@ public partial class ToastWindow : Window
         int x, int y, int cx, int cy, uint uFlags);
 
     [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
     public ToastWindow()
@@ -56,10 +62,10 @@ public partial class ToastWindow : Window
 
         SourceInitialized += (_, _) => ApplyOverlayStyles();
 
-        _topmostTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        _topmostTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
         _topmostTimer.Tick += (_, _) => ForceTopmost();
 
-        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4.0) };
         _hideTimer.Tick += (_, _) =>
         {
             _hideTimer.Stop();
@@ -74,7 +80,6 @@ public partial class ToastWindow : Window
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd != IntPtr.Zero) return hwnd;
-
             var helper = new WindowInteropHelper(this);
             helper.EnsureHandle();
             return helper.Handle;
@@ -86,11 +91,8 @@ public partial class ToastWindow : Window
         var hwnd = Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        // AllowsTransparency already makes this WPF window layered. Do not
-        // force WS_EX_LAYERED manually; only add non-activation/tool-window
-        // behaviour and click-through so game input is never intercepted.
         var exStyle = GetWindowLong(hwnd, GwlExstyle);
-        var required = exStyle | WsExNoActivate | WsExToolWindow | WsExTransparent;
+        var required = exStyle | WsExTopMost | WsExNoActivate | WsExToolWindow | WsExTransparent;
         if (required != exStyle)
             SetWindowLong(hwnd, GwlExstyle, required);
 
@@ -102,13 +104,21 @@ public partial class ToastWindow : Window
     {
         try
         {
+            Topmost = true;
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
 
+            var exStyle = GetWindowLong(hwnd, GwlExstyle);
+            var required = exStyle | WsExTopMost | WsExNoActivate | WsExToolWindow | WsExTransparent;
+            if (required != exStyle)
+                SetWindowLong(hwnd, GwlExstyle, required);
+
             var success = SetWindowPos(
-                hwnd,
-                HwndTopMost,
-                0, 0, 0, 0,
+                hwnd, HwndTopMost, 0, 0, 0, 0,
+                SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpShowWindow | SwpAsyncWindowPos);
+            BringWindowToTop(hwnd);
+            SetWindowPos(
+                hwnd, HwndTopMost, 0, 0, 0, 0,
                 SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpShowWindow);
 
             if (success)
@@ -130,7 +140,7 @@ public partial class ToastWindow : Window
         }
     }
 
-    public static void ShowTrack(string title, string artist)
+    public static void ShowTrack(string title, string artist, ImageSource? cover = null)
     {
         try
         {
@@ -141,11 +151,11 @@ public partial class ToastWindow : Window
                 return;
             }
 
-            Action show = () => ShowTrackOnUiThread(title, artist);
+            Action show = () => ShowTrackOnUiThread(title, artist, cover);
             if (dispatcher.CheckAccess())
                 show();
             else
-                dispatcher.BeginInvoke(DispatcherPriority.Normal, show);
+                dispatcher.BeginInvoke(DispatcherPriority.Send, show);
         }
         catch (Exception ex)
         {
@@ -153,23 +163,30 @@ public partial class ToastWindow : Window
         }
     }
 
-    private static void ShowTrackOnUiThread(string title, string artist)
+    private static void ShowTrackOnUiThread(string title, string artist, ImageSource? cover)
     {
         try
         {
             _current ??= new ToastWindow();
             var toast = _current;
 
-            // A generation number prevents an older fade-out animation from
-            // hiding a newer notification when tracks change rapidly.
             toast._displayVersion++;
             toast._hideTimer.Stop();
 
             toast.TitleText.Text = string.IsNullOrWhiteSpace(title) ? "Неизвестный трек" : title;
             toast.ArtistText.Text = string.IsNullOrWhiteSpace(artist) ? "Исполнитель не указан" : artist;
 
-            // Important: use WPF Window.Show() so its internal visibility
-            // and lifetime state stay synchronized with the native window.
+            if (cover is not null)
+            {
+                toast.CoverImage.Source = cover;
+                toast.CoverPlaceholder.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                toast.CoverImage.Source = null;
+                toast.CoverPlaceholder.Visibility = Visibility.Visible;
+            }
+
             if (!toast.IsVisible)
                 toast.Show();
 
@@ -195,44 +212,60 @@ public partial class ToastWindow : Window
         toast.UpdateLayout();
         var hwnd = new WindowInteropHelper(toast).Handle;
 
-        // Prefer a confirmed borderless-fullscreen game. Otherwise follow the
-        // foreground application's monitor (also supports negative monitor X/Y).
-        var monitor = FullscreenDetect.GetForegroundFullscreenBounds()
-                      ?? FullscreenDetect.GetForegroundMonitorBounds();
+        var fullscreen = FullscreenDetect.GetForegroundFullscreenBounds();
+        var monitor = fullscreen ?? FullscreenDetect.GetForegroundMonitorBounds();
+
+        if (fullscreen is { } gameBounds && System.Windows.Forms.Screen.AllScreens.Length > 1)
+        {
+            foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+            {
+                var b = screen.Bounds;
+                var same =
+                    Math.Abs(b.Left - gameBounds.Left) <= 4 &&
+                    Math.Abs(b.Top - gameBounds.Top) <= 4 &&
+                    Math.Abs(b.Right - gameBounds.Right) <= 4 &&
+                    Math.Abs(b.Bottom - gameBounds.Bottom) <= 4;
+                if (!same)
+                {
+                    monitor = (b.Left, b.Top, b.Right, b.Bottom);
+                    LogService.Info("Toast redirected to secondary monitor while game is fullscreen.");
+                    break;
+                }
+            }
+        }
 
         if (monitor is { } bounds && hwnd != IntPtr.Zero)
         {
             var dpi = GetDpiForWindow(hwnd);
             var scale = dpi > 0 ? dpi / 96.0 : 1.0;
             var margin = (int)Math.Ceiling(16 * scale);
-            var toastWidth = toast.ActualWidth > 50 ? toast.ActualWidth : 320;
+            var toastWidth = toast.ActualWidth > 50 ? toast.ActualWidth : 340;
             var widthPx = (int)Math.Ceiling(toastWidth * scale);
             var x = Math.Max(bounds.Left + margin, bounds.Right - widthPx - margin);
             var y = bounds.Top + margin;
 
-            if (SetWindowPos(hwnd, HwndTopMost, x, y, 0, 0,
-                    SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder))
+            try
             {
-                var targetDpi = GetDpiForWindow(hwnd);
-                if (targetDpi > 0 && targetDpi != dpi)
+                var source = PresentationSource.FromVisual(toast);
+                var transform = source?.CompositionTarget?.TransformFromDevice;
+                if (transform is { } t)
                 {
-                    var targetScale = targetDpi / 96.0;
-                    var targetMargin = (int)Math.Ceiling(16 * targetScale);
-                    var targetWidthPx = (int)Math.Ceiling(toastWidth * targetScale);
-                    var targetX = Math.Max(bounds.Left + targetMargin, bounds.Right - targetWidthPx - targetMargin);
-                    var targetY = bounds.Top + targetMargin;
-                    SetWindowPos(hwnd, HwndTopMost, targetX, targetY, 0, 0,
-                        SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
+                    var dip = t.Transform(new System.Windows.Point(x, y));
+                    toast.Left = dip.X;
+                    toast.Top = dip.Y;
                 }
-                return;
             }
+            catch { }
+
+            if (SetWindowPos(hwnd, HwndTopMost, x, y, 0, 0,
+                    SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpShowWindow))
+                return;
 
             LogService.Warn($"Toast monitor placement failed (Win32 error {Marshal.GetLastWin32Error()}); using desktop fallback.");
         }
 
-        // Desktop fallback if the foreground monitor cannot be resolved.
         var work = SystemParameters.WorkArea;
-        var width = toast.ActualWidth > 50 ? toast.ActualWidth : 320;
+        var width = toast.ActualWidth > 50 ? toast.ActualWidth : 340;
         toast.Left = Math.Max(work.Left + 8, work.Right - width - 16);
         toast.Top = work.Top + 16;
     }
@@ -241,7 +274,7 @@ public partial class ToastWindow : Window
     {
         RootBorder.BeginAnimation(UIElement.OpacityProperty, null);
         RootBorder.Opacity = 0;
-        var animation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+        var animation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
@@ -253,7 +286,7 @@ public partial class ToastWindow : Window
         if (displayVersion != _displayVersion) return;
 
         RootBorder.BeginAnimation(UIElement.OpacityProperty, null);
-        var animation = new DoubleAnimation(RootBorder.Opacity, 0, TimeSpan.FromMilliseconds(220))
+        var animation = new DoubleAnimation(RootBorder.Opacity, 0, TimeSpan.FromMilliseconds(200))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
         };

@@ -9,7 +9,7 @@ assert DEFAULT_EXCLUDES is not None
 for token in ("**/backup-*/**", "**/.backup-*/**", "**/.git/**"):
     assert token in (DEFAULT_EXCLUDES.text or ""), f"Missing project exclusion: {token}"
 
-for name in ("App.xaml", "MainWindow.xaml", "MiniPlayerWindow.xaml", "ToastWindow.xaml"):
+for name in ("App.xaml", "MainWindow.xaml", "ToastWindow.xaml"):
     tree = ET.parse(ROOT / name)
     xclasses = [element.attrib.get("{http://schemas.microsoft.com/winfx/2006/xaml}Class")
                 for element in tree.iter()

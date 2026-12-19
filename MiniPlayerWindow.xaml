@@ -1,61 +1,105 @@
 <Window x:Class="YandexMusicController.MiniPlayerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Aether Premium Mini Player" Width="460" Height="164"
-        MinWidth="360" MinHeight="140" MaxWidth="760" MaxHeight="300"
+        Title="Aether Mini Player"
+        Width="420" Height="156"
+        MinWidth="360" MinHeight="148" MaxWidth="640" MaxHeight="220"
         WindowStyle="None" ResizeMode="CanResizeWithGrip" ShowInTaskbar="False"
         WindowStartupLocation="Manual" Topmost="True"
         AllowsTransparency="True" Background="Transparent"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
+        ClipToBounds="True"
         TextOptions.TextFormattingMode="Display"
-        FontFamily="Segoe UI Variable, Segoe UI" Foreground="{DynamicResource TextMain}">
-  <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="20" Padding="14">
-    <Grid>
+        FontFamily="Segoe UI Variable, Segoe UI"
+        Foreground="{DynamicResource TextMain}">
+  <Border x:Name="RootChrome" CornerRadius="20" BorderThickness="1"
+          BorderBrush="{DynamicResource BorderSubtle}"
+          Background="{DynamicResource PanelBg}"
+          Padding="14" ClipToBounds="True">
+    <Border.Effect>
+      <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Color="#000000" Opacity="0.5"/>
+    </Border.Effect>
+    <Grid ClipToBounds="True">
       <Grid.RowDefinitions>
-        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
+
       <Grid Grid.Row="0" MouseLeftButtonDown="DragArea_MouseLeftButtonDown">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="74"/>
+          <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Border Width="72" Height="72" CornerRadius="14" Background="{DynamicResource ControlBg}" ClipToBounds="True" VerticalAlignment="Center">
-          <Grid>
-            <TextBlock Text="♪" FontSize="30" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <Image x:Name="MiniCover" Stretch="UniformToFill"/>
+
+        <Border Width="72" Height="72" CornerRadius="14" ClipToBounds="True"
+                Background="{DynamicResource ControlBg}"
+                BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1"
+                VerticalAlignment="Center">
+          <Grid ClipToBounds="True">
+            <TextBlock Text="♪" FontSize="26" FontWeight="Light"
+                       Foreground="{DynamicResource TextDim}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Image x:Name="MiniCover" Stretch="UniformToFill"
+                   RenderOptions.BitmapScalingMode="HighQuality"/>
           </Grid>
         </Border>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,4,0">
-          <TextBlock x:Name="MiniTitle" Text="Нет воспроизведения" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-          <TextBlock x:Name="MiniArtist" Text="Откройте Яндекс Музыку" Foreground="{DynamicResource TextMuted}" FontSize="13" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
-          <TextBlock x:Name="MiniStatus" Text="Ожидание" Foreground="{DynamicResource TextDim}" FontSize="10" Margin="0,5,0,0"/>
+
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,8,0">
+          <TextBlock Text="NOW PLAYING" FontSize="9" FontWeight="Bold"
+                     Foreground="{DynamicResource Accent}" Margin="0,0,0,3"/>
+          <TextBlock x:Name="MiniTitle" Text="Нет воспроизведения"
+                     FontSize="14" FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis" MaxHeight="40"/>
+          <TextBlock x:Name="MiniArtist" Text="Откройте Яндекс Музыку"
+                     Foreground="{DynamicResource TextMuted}"
+                     FontSize="12" Margin="0,3,0,0"
+                     TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="MiniStatus" Text="Ожидание"
+                     Foreground="{DynamicResource TextDim}"
+                     FontSize="10" Margin="0,5,0,0"/>
         </StackPanel>
+
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
-          <Button x:Name="MiniPinButton" Content="⌖" Width="30" Height="30" Padding="0" Margin="0,0,5,0"
+          <Button x:Name="MiniPinButton" Content="⌖" Width="30" Height="30" Padding="0" Margin="0,0,4,0"
                   Style="{StaticResource MiniControlButton}" Click="PinButton_Click"
                   ToolTip="Закрепить поверх остальных окон"/>
           <Button Content="×" Width="30" Height="30" Padding="0"
-                  Style="{StaticResource MiniControlButton}" Click="CloseButton_Click" ToolTip="Скрыть мини-плеер"/>
+                  Style="{StaticResource MiniControlButton}" Click="CloseButton_Click"
+                  ToolTip="Скрыть мини-плеер"/>
         </StackPanel>
       </Grid>
-      <Grid Grid.Row="1" Margin="0,8,0,0">
+
+      <Grid Grid.Row="1" Margin="0,12,0,0" MinHeight="34">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Grid Height="3" VerticalAlignment="Center" Margin="0,0,12,0">
-          <Border Background="{DynamicResource ControlBorder}" CornerRadius="2"/>
-          <Border x:Name="MiniProgress" Background="{DynamicResource Accent}" CornerRadius="2" HorizontalAlignment="Left" Width="0"/>
+
+        <Grid x:Name="MiniProgressHost" Height="5" VerticalAlignment="Center" Margin="0,0,12,0">
+          <Border Background="{DynamicResource ProgressTrack}" CornerRadius="3"/>
+          <Border x:Name="MiniProgress" Background="{DynamicResource Accent}"
+                  CornerRadius="3" HorizontalAlignment="Left" Width="0"/>
         </Grid>
+
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="⏮" Click="PreviousButton_Click" Width="32" Height="28" Padding="0" Margin="2,0" Background="{DynamicResource ControlBg}" Foreground="White" BorderThickness="0"/>
-          <Button x:Name="MiniPlayButton" Content="▶" Click="PlayButton_Click" Width="36" Height="32" Padding="0" Margin="3,0" Style="{StaticResource AccentButton}" FontWeight="Bold"/>
-          <Button Content="⏭" Click="NextButton_Click" Width="32" Height="28" Padding="0" Margin="2,0" Background="{DynamicResource ControlBg}" Foreground="White" BorderThickness="0"/>
+          <Button Content="⏮" Click="PreviousButton_Click"
+                  Width="32" Height="28" Padding="0" Margin="0,0,3,0"
+                  Style="{StaticResource MiniControlButton}"/>
+          <Button x:Name="MiniPlayButton" Content="▶" Click="PlayButton_Click"
+                  Width="38" Height="32" Padding="0" Margin="2,0"
+                  Style="{StaticResource AccentButton}" FontWeight="Bold" FontSize="12"/>
+          <Button Content="⏭" Click="NextButton_Click"
+                  Width="32" Height="28" Padding="0" Margin="3,0,0,0"
+                  Style="{StaticResource MiniControlButton}"/>
         </StackPanel>
-        <TextBlock Grid.Column="2" x:Name="MiniTime" Text="0:00 / --:--" Foreground="{DynamicResource TextDim}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0"/>
+
+        <TextBlock Grid.Column="2" x:Name="MiniTime" Text="0:00 / --:--"
+                   Foreground="{DynamicResource TextDim}" FontSize="10"
+                   VerticalAlignment="Center" Margin="10,0,0,0"
+                   MinWidth="78" TextAlignment="Right"
+                   FontFamily="Consolas, Cascadia Mono, Segoe UI"/>
       </Grid>
     </Grid>
   </Border>

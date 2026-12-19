@@ -5,8 +5,8 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 required = [
     'YandexMusicController.csproj', 'App.xaml', 'App.xaml.cs',
-    'MainWindow.xaml', 'MainWindow.xaml.cs', 'MiniPlayerWindow.xaml', 'ToastWindow.xaml.cs', 'Services/FullscreenDetect.cs',
-    'MiniPlayerWindow.xaml.cs', 'Services/MediaSessionService.cs',
+    'MainWindow.xaml', 'MainWindow.xaml.cs', 'ToastWindow.xaml.cs', 'Services/FullscreenDetect.cs',
+    'Services/MediaSessionService.cs',
     'Services/HotkeyService.cs', 'Services/HistoryService.cs',
     'Services/StartupService.cs', 'Services/TrayService.cs',
     'Services/SettingsService.cs', 'Models/TrackInfo.cs',
@@ -17,10 +17,10 @@ for name in required:
     assert (ROOT / name).is_file(), f'Missing required file: {name}'
 
 for name in ['YandexMusicController.csproj', 'App.xaml', 'MainWindow.xaml',
-             'MiniPlayerWindow.xaml', 'ToastWindow.xaml', 'app.manifest']:
+             'ToastWindow.xaml', 'app.manifest']:
     ET.parse(ROOT / name)
 
-for name in ['MainWindow', 'MiniPlayerWindow']:
+for name in ['MainWindow']:
     xaml = (ROOT / f'{name}.xaml').read_text(encoding='utf-8')
     code = (ROOT / f'{name}.xaml.cs').read_text(encoding='utf-8')
     handlers = set(re.findall(
@@ -61,7 +61,7 @@ track_change_start = main_code.index('if (trackChanged)')
 track_change_end = main_code.index('else if (identity.Length == 0)', track_change_start)
 track_change_code = main_code[track_change_start:track_change_end]
 assert 'if (settings.ShowToastOnTrackChange)' in track_change_code
-assert 'ToastWindow.ShowTrack(info.Title, info.Artist);' in track_change_code
+assert ('ToastWindow.ShowTrack(info.Title, info.Artist' in track_change_code) or ('GameOverlayToast.Show(info.Title, info.Artist' in track_change_code)
 assert 'if (!suppress)' not in track_change_code, 'Fullscreen suppression must not hide the track toast'
 assert 'if (settings.ShowBalloonOnTrackChange && !suppressBalloon)' in track_change_code
 assert 'RunHistoryMaintenanceAsync' in main_code and '_historyMaintenanceTimer.Start()' in main_code
@@ -84,7 +84,7 @@ assert 'BlurEffect' not in main_xaml and 'BgArt' not in main_xaml, 'Main player 
 assert 'Background="{DynamicResource WindowBg}"' in main_xaml or 'Background="{StaticResource WindowBg}"' in main_xaml
 assert 'SnapsToDevicePixels="True"' in main_xaml and 'TextOptions.TextFormattingMode="Display"' in main_xaml
 assert 'RenderOptions.BitmapScalingMode="HighQuality"' in main_xaml
-assert 'VisualizerHost' in main_xaml and 'MiniPlayerBtn' in main_xaml
+assert 'VisualizerHost' in main_xaml and 'NavPlayerBtn' in main_xaml
 
 # Compact mode is removed from UI, state, and code-behind.
 for token in ['CompactView', 'CompactBtn', 'Compact_Click', 'EnterCompactMode', 'ExitCompactMode',
@@ -117,24 +117,17 @@ assert 'Резервная копия сохранена:' in clear_handler, 'Hi
 # Statistics refresh separately from history and remain locally collected.
 assert 'private async Task LoadStatisticsAsync()' in main_code
 assert 'GetTopArtistsAsync(20)' in main_code and 'GetCalendarDaysAsync' in main_code
-mini_code = (ROOT / 'MiniPlayerWindow.xaml.cs').read_text(encoding='utf-8')
-mini_xaml = (ROOT / 'MiniPlayerWindow.xaml').read_text(encoding='utf-8')
 fullscreen = (ROOT / 'Services/FullscreenDetect.cs').read_text(encoding='utf-8')
 toast_code = (ROOT / 'ToastWindow.xaml.cs').read_text(encoding='utf-8')
 assert 'GetForegroundMonitorBounds' in fullscreen and 'GetWindowThreadProcessId' in fullscreen
 assert 'GetForegroundMonitorBounds' in toast_code and 'GetDpiForWindow' in toast_code
 assert 'HwndTopMost, x, y, 0, 0' in toast_code
 assert 'окно трека остаётся' in main_xaml
-for token in ['MiniPlayerLeft', 'MiniPlayerTop', 'MiniPlayerWidth', 'MiniPlayerHeight', 'MiniPlayerTopmost']:
-    assert token in mini_code and token in (ROOT / 'Services/SettingsService.cs').read_text(encoding='utf-8')
-assert 'ResizeMode="CanResizeWithGrip"' in mini_xaml and 'PinButton_Click' in mini_xaml
-assert 'RestorePlacement()' in mini_code and 'SavePlacement()' in mini_code and 'HideAndSave()' in mini_code
-assert '_miniPlayer.HideAndSave()' in main_code
 assert 'StatisticsView.Visibility == Visibility.Visible' in main_code
 
 # Build scripts and CI version must agree.
 project = (ROOT / 'YandexMusicController.csproj').read_text(encoding='utf-8')
-assert '<Version>1.2.2-Aether</Version>' in project
+assert '<Version>1.2.3-Aether</Version>' in project
 assert 'Publishing Yandex Music Controller' in (ROOT / 'start.bat').read_text(encoding='utf-8')
 assert 'Version=' in (ROOT / 'build.ps1').read_text(encoding='utf-8')
 workflow = (ROOT / '.github/workflows/windows-build.yml').read_text(encoding='utf-8')
@@ -168,7 +161,7 @@ print('PASS: history contains only time/count/name sorting and clear action')
 print('PASS: clear history makes an automatic backup before deletion')
 print('PASS: statistics, calendar and top artists have a separate navigation page')
 print('PASS: animated local visualizer remains wired')
-print('PASS: floating mini-player supports resize, position memory and topmost pin toggle')
+print('PASS: mini-player removed from UI')
 print('PASS: SQLite session accounting, backup/restore and legacy migration remain')
 print('PASS: Windows x64 build metadata and .NET SDK 8+ requirement are consistent')
 print('NOTE: Windows compilation and live GSMTC integration must be executed on Windows.')

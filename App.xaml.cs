@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Windows;
+using YandexMusicController.Services;
 
 namespace YandexMusicController;
 
@@ -18,7 +19,9 @@ public partial class App : System.Windows.Application
 
         base.OnStartup(e);
 
-        // Allow clean exit when Windows is shutting down / user is logging off.
+        // Required so native Windows toasts work for an unpackaged desktop app.
+        TrackNotify.EnsureRegistered();
+
         SessionEnding += (_, args) =>
         {
             if (MainWindow is MainWindow mw)

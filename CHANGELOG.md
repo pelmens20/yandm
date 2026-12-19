@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.2.3-Aether
+
+### Removed
+- Мини-плеер (кнопка навигации и `MiniPlayerWindow`) — оставлен один основной интерфейс.
+
+### Fixed
+- Прогресс трека: локальные часы без отката назад из-за лага GSMTC.
+- Позиция toast всегда в правом верхнем углу основного монитора.
+- Полное применение Theme Pack / акцентов; тёмные ScrollBar и ComboBox.
+- Кэш обложек; время трека при отсутствии EndTime в GSMTC.
+- Сборка: `AnimateTrackChange`, `UpdateProgressBar`, Delay(500) в тестах.
+
+### Changed
+- Визуальный refresh главного окна и toast (Aether Premium Dark).
+
+
+
+## 1.2.3-Aether — 2026-12-19
+- **Themes:** Switching from Warhammer / Crimson / Warface back to classic accents (yellow/blue/pink/green) now fully restores the Premium Dark palette (WindowBg, PanelBg, text colours, etc.). Previously only accent buttons changed.
+- **UI white elements fixed:**
+  - Complete dark `ScrollBar` control template (thumb no longer system-white).
+  - Complete dark `ComboBox` + dropdown popup (theme selector panel no longer white).
+- Visual consistency improved across all theme packs.
+- README rewritten with clearer structure, theme table and fullscreen guidance.
+
 ## 1.2.2-Aether — 2026-12-15
 - Corrected the WPF toast lifecycle: use `Window.Show()` instead of calling Win32 `ShowWindow` directly.
 - Keep the notification non-activating and click-through while reasserting `HWND_TOPMOST` during its display interval.

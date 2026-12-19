@@ -18,7 +18,7 @@
 | GSMTC-сессия (управление воспроизведением) | ✅ | `MediaSessionService` |
 | История прослушиваний + SQLite | ✅ | `HistoryService` + миграции |
 | Статистика (30 дней, календарь, топ) | ✅ | Вкладка Statistics |
-| Мини-плеер (плавающий) | ✅ | `MiniPlayerWindow` |
+| Toast / now playing | ✅ | `GameOverlayToast` |
 | Горячие клавиши | ✅ | `HotkeyService` |
 | Трей + уведомления | ✅ | Можно отключать при встраивании |
 | **Theme Engine под Aether** | ✅ | `ThemeService.ApplyAetherTheme()` |

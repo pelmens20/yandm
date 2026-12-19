@@ -35,7 +35,7 @@ track_start = MAIN.index("if (trackChanged)")
 track_end = MAIN.index("else if (identity.Length == 0)", track_start)
 track_path = MAIN[track_start:track_end]
 assert "if (settings.ShowToastOnTrackChange)" in track_path
-assert "ToastWindow.ShowTrack(info.Title, info.Artist);" in track_path
+assert ("ToastWindow.ShowTrack(info.Title, info.Artist" in track_path) or ("GameOverlayToast.Show(info.Title, info.Artist" in track_path)
 assert "if (!suppress" not in track_path
 assert "Track toast skipped: disabled in settings." in track_path
 

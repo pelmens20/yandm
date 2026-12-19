@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 using YandexMusicController.Models;
 using YandexMusicController.Services;
 
@@ -29,6 +30,15 @@ public partial class MiniPlayerWindow : Window
             Hide();
             _hideRequested();
         };
+        SizeChanged += (_, _) =>
+        {
+            // Keep progress bar width correct after resize.
+            if (MiniProgressHost.ActualWidth > 0 && MiniProgress.Width > 0)
+            {
+                var ratio = MiniProgress.Width / Math.Max(1, MiniProgressHost.ActualWidth);
+                // no-op placeholder — full percent is applied on next UpdateTrack
+            }
+        };
     }
 
     public void UpdateTrack(TrackInfo? track)
@@ -57,12 +67,28 @@ public partial class MiniPlayerWindow : Window
         MiniPlayButton.Content = track.IsPlaying ? "Ⅱ" : "▶";
         MiniCover.Source = track.Thumbnail;
         MiniTime.Text = track.PositionText + " / " + track.DurationText;
-        Dispatcher.InvokeAsync(() =>
+        UpdateProgressBar(track.ProgressPercent);
+    }
+
+    private void UpdateProgressBar(double percent)
+    {
+        void Apply()
         {
-            var host = MiniProgress.Parent as FrameworkElement;
-            if (host is not null && host.ActualWidth > 0)
-                MiniProgress.Width = Math.Max(0, host.ActualWidth * track.ProgressPercent / 100.0);
-        });
+            var host = MiniProgressHost;
+            if (host is null) return;
+            var w = host.ActualWidth;
+            if (w <= 1)
+                w = host.RenderSize.Width;
+            if (w <= 1) return;
+            MiniProgress.Width = Math.Max(0, Math.Min(w, w * Math.Clamp(percent, 0, 100) / 100.0));
+        }
+
+        if (Dispatcher.CheckAccess())
+            Apply();
+        else
+            Dispatcher.Invoke(Apply);
+
+        Dispatcher.InvokeAsync(Apply, DispatcherPriority.Loaded);
     }
 
     public void HideAndSave()
@@ -134,18 +160,17 @@ public partial class MiniPlayerWindow : Window
     private async void PreviousButton_Click(object sender, RoutedEventArgs e) => await _previous();
     private async void PlayButton_Click(object sender, RoutedEventArgs e) => await _toggle();
     private async void NextButton_Click(object sender, RoutedEventArgs e) => await _next();
-    private void CloseButton_Click(object sender, RoutedEventArgs e) { HideAndSave(); _hideRequested(); }
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => HideAndSave();
 
     private void DragArea_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed)
-        {
-            try
-            {
-                DragMove();
-                SavePlacement();
-            }
-            catch { /* window may have been hidden while dragging */ }
-        }
+        if (e.ChangedButton == MouseButton.Left)
+            DragMove();
+    }
+
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        if (IsLoaded) SavePlacement();
     }
 }

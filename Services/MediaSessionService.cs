@@ -125,8 +125,9 @@ public sealed class MediaSessionService : IDisposable
                     var track = await GetCurrentTrackAsync();
                     var signature = track is null
                         ? ""
-                        : $"{track.SourceAppId}|{track.Title}|{track.Artist}|{track.IsPlaying}|{(int)track.Position.TotalSeconds}";
-                    if (signature != _lastSignature)
+                        : $"{track.SourceAppId}|{track.Title}|{track.Artist}|{track.IsPlaying}|{(int)(track.Position.TotalMilliseconds / 250)}|{(int)track.Duration.TotalSeconds}";
+                    // While playing, always push UI updates so the progress bar can move.
+                    if (signature != _lastSignature || track?.IsPlaying == true)
                     {
                         _lastSignature = signature;
                         RaiseChanged();
@@ -138,7 +139,7 @@ public sealed class MediaSessionService : IDisposable
                 }
                 catch { }
 
-                try { await Task.Delay(1000, token); }
+                try { await Task.Delay(500, token); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             }
         });
@@ -166,11 +167,25 @@ public sealed class MediaSessionService : IDisposable
             var artist = props?.Artist ?? "";
             var startTime = timeline?.StartTime ?? TimeSpan.Zero;
             var endTime = timeline?.EndTime ?? TimeSpan.Zero;
+            var maxSeek = timeline?.MaxSeekTime ?? TimeSpan.Zero;
             var position = timeline?.Position ?? TimeSpan.Zero;
-            var duration = endTime > startTime ? endTime - startTime : TimeSpan.Zero;
-            if (duration > TimeSpan.Zero)
-                position = TimeSpan.FromTicks(Math.Clamp(position.Ticks - startTime.Ticks, 0, duration.Ticks));
+
+            // Duration: prefer EndTime-StartTime, then MaxSeekTime (some players only expose this).
+            var duration = TimeSpan.Zero;
+            if (endTime > startTime)
+                duration = endTime - startTime;
+            else if (maxSeek > TimeSpan.Zero)
+                duration = maxSeek;
+
+            // Never wipe position when duration is unknown — Yandex often omits EndTime.
+            if (position < startTime)
+                position = TimeSpan.Zero;
             else
+                position = position - startTime;
+
+            if (duration > TimeSpan.Zero && position > duration)
+                position = duration;
+            if (position < TimeSpan.Zero)
                 position = TimeSpan.Zero;
 
             BitmapImage? thumb = null;
@@ -181,9 +196,23 @@ public sealed class MediaSessionService : IDisposable
             }
             else if (props?.Thumbnail is not null)
             {
-                thumb = await LoadThumbnailAsync(props.Thumbnail);
-                _lastThumbKey = thumbKey;
-                _cachedThumb = thumb;
+                var loaded = await LoadThumbnailAsync(props.Thumbnail);
+                if (loaded is not null)
+                {
+                    thumb = loaded;
+                    _lastThumbKey = thumbKey;
+                    _cachedThumb = loaded;
+                }
+                else if (thumbKey == _lastThumbKey)
+                {
+                    // Keep previous cover if a transient load failed.
+                    thumb = _cachedThumb;
+                }
+            }
+            else if (thumbKey == _lastThumbKey)
+            {
+                // Session sometimes returns null thumbnail between updates — keep cache.
+                thumb = _cachedThumb;
             }
 
             Status = "Источник: " + (session.SourceAppUserModelId ?? "unknown");

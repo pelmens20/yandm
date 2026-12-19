@@ -1,4 +1,4 @@
-"""Source-level regression checks for the 1.2.2-Aether overlay hotfix.
+"""Source-level regression checks for the 1.2.3-Aether overlay hotfix.
 
 These checks complement, but do not replace, a Windows WPF build and live GSMTC tests.
 Run from the repository root: python tests/hotfix_source_smoke.py
@@ -109,7 +109,7 @@ class MediaPollingLifetimeTests(unittest.TestCase):
     def test_token_is_captured_before_worker_and_used_for_delay(self):
         captured = self.source.index("var token = cts.Token;")
         task_start = self.source.index("_pollTask = Task.Run(async () =>", captured)
-        delay = self.source.index("Task.Delay(1000, token)", task_start)
+        delay = self.source.index("Task.Delay(500, token)", task_start)
         self.assertLess(captured, task_start)
         self.assertLess(task_start, delay)
 
@@ -150,12 +150,12 @@ class ReleaseMetadataTests(unittest.TestCase):
         launcher = (ROOT / "start.bat").read_text(encoding="ascii")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("<Version>1.2.2-Aether</Version>", project)
-        self.assertIn("1.2.2-Aether", workflow)
-        self.assertIn("1.2.2-Aether", build)
-        self.assertIn("1.2.2-Aether", launcher)
-        self.assertIn("Yandex Music Controller 1.2.2-Aether", readme)
-        self.assertIn("## 1.2.2-Aether", changelog)
+        self.assertIn("<Version>1.2.3-Aether</Version>", project)
+        self.assertIn("1.2.3-Aether", workflow)
+        self.assertIn("1.2.3-Aether", build)
+        self.assertIn("1.2.3-Aether", launcher)
+        self.assertIn("Yandex Music Controller 1.2.3-Aether", readme)
+        self.assertIn("## 1.2.3-Aether", changelog)
         self.assertIn("tests\\hotfix_source_smoke.py", build)
         self.assertIn("python .\\tests\\hotfix_source_smoke.py", workflow)
 

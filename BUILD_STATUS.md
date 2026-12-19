@@ -1,4 +1,4 @@
-# Build status — v1.2.2-Aether
+# Build status — v1.2.3-Aether
 
 ## Included changes
 - Track notifications use the WPF `Window.Show()` lifecycle; the previous direct `ShowWindow` path is removed.

@@ -1,4 +1,4 @@
-# QA-отчёт — Yandex Music Controller 1.2.2-Aether
+# QA-отчёт — Yandex Music Controller 1.2.3-Aether
 
 ## Исправление всплывающего уведомления
 

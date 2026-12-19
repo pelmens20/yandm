@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -30,7 +31,13 @@ public partial class MainWindow : Window
     private DateTime _lastSampleUtc;
     private DateTime _lastAnalyticsRefreshUtc;
     private DateTime _lastHistoryRefreshUtc;
-    private MiniPlayerWindow? _miniPlayer;
+    private readonly DispatcherTimer _progressClock = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private TimeSpan _clockPosition;
+    private TimeSpan _clockDuration;
+    private DateTime _clockSyncedUtc = DateTime.UtcNow;
+    private bool _clockPlaying;
+    private string _clockTrackKey = "";
+
     private int _calendarYear = DateTime.UtcNow.Year;
     private int _calendarMonth = DateTime.UtcNow.Month;
     private bool _wasPlaying;
@@ -50,6 +57,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         InitializeVisualizer();
         SizeChanged += (_, _) => UpdateProgressWidths();
+        _progressClock.Tick += (_, _) => TickLocalProgress();
         LocationChanged += (_, _) => { /* saved on close */ };
         _hotkeys = new HotkeyService(this);
         _historyMaintenanceTimer.Tick += async (_, _) => await RunHistoryMaintenanceAsync();
@@ -168,10 +176,28 @@ public partial class MainWindow : Window
     private void ApplyUiScale(double scale)
     {
         scale = Math.Clamp(scale, 0.85, 1.5);
-        if (Content is FrameworkElement root)
-            root.LayoutTransform = Math.Abs(scale - 1.0) < 0.01
-                ? Transform.Identity
-                : new ScaleTransform(scale, scale);
+        if (Content is not FrameworkElement root) return;
+
+        // Prefer high-quality scaling: Ideal text mode + high-quality bitmaps when scaled.
+        // LayoutTransform still scales the tree, but with proper rendering options it stays sharp.
+        if (Math.Abs(scale - 1.0) < 0.01)
+        {
+            root.LayoutTransform = Transform.Identity;
+            TextOptions.SetTextFormattingMode(root, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(root, TextRenderingMode.ClearType);
+            RenderOptions.SetBitmapScalingMode(root, BitmapScalingMode.NearestNeighbor);
+            RenderOptions.SetEdgeMode(root, EdgeMode.Aliased);
+        }
+        else
+        {
+            root.LayoutTransform = new ScaleTransform(scale, scale);
+            TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(root, TextRenderingMode.ClearType);
+            TextOptions.SetTextHintingMode(root, TextHintingMode.Fixed);
+            RenderOptions.SetBitmapScalingMode(root, BitmapScalingMode.HighQuality);
+            RenderOptions.SetEdgeMode(root, EdgeMode.Unspecified);
+            RenderOptions.SetClearTypeHint(root, ClearTypeHint.Enabled);
+        }
     }
 
     private void RefreshHotkeySideLabels()
@@ -296,15 +322,26 @@ public partial class MainWindow : Window
                 _currentArtist = info.Artist;
 
                 var settings = SettingsService.Current;
-                // Keep the compact track popup visible in borderless fullscreen.
-                // The fullscreen preference suppresses only the tray balloon.
-                var suppressBalloon = settings.SuppressNotificationsWhenFullscreen && FullscreenDetect.IsForegroundFullscreen();
+                var isFullscreen = FullscreenDetect.IsForegroundFullscreen();
+                var otherAppFocused = FullscreenDetect.IsOtherAppForeground();
+                var gameLikely = otherAppFocused || isFullscreen;
+                var suppressBalloon = settings.SuppressNotificationsWhenFullscreen && isFullscreen;
+
                 if (settings.ShowToastOnTrackChange)
-                    ToastWindow.ShowTrack(info.Title, info.Artist);
+                {
+                    // One overlay only. Never activate other windows (no focus steal).
+                    try { GameOverlayToast.Show(info.Title, info.Artist, info.Thumbnail); }
+                    catch (Exception ex) { LogService.Warn("Overlay toast failed: " + ex.Message); }
+                }
                 else
                     LogService.Info("Track toast skipped: disabled in settings.");
+
+                // Balloon on desktop only (gamesLikely skipped to avoid focus/attention steal).
                 if (settings.ShowBalloonOnTrackChange && !suppressBalloon)
-                    _tray.ShowTrack(info.Title, info.Artist);
+                {
+                    if (!gameLikely)
+                        _tray.ShowTrack(info.Title, info.Artist);
+                }
 
                 AnimateTrackChange();
                 if (HistoryView.Visibility == Visibility.Visible)
@@ -410,6 +447,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void AnimateTrackChange()
+    {
+        try
+        {
+            if (Resources["TrackFadeIn"] is System.Windows.Media.Animation.Storyboard sb)
+            {
+                sb.Begin(this, true);
+            }
+        }
+        catch
+        {
+            // Animation is optional polish.
+        }
+    }
+
     private void ApplyTrackToUi(TrackInfo? info)
     {
         SetVisualizerPlaying(info?.IsPlaying == true);
@@ -421,11 +473,11 @@ public partial class MainWindow : Window
             PlayingDot.Opacity = 0;
             PlayPauseBtn.Content = "▶";
             CoverArt.Source = null;
+            SyncLocalProgressClock(null);
             SetProgress(0, "0:00", "--:--");
             ShuffleBtn.Opacity = 0.45;
             RepeatBtn.Opacity = 0.45;
             _tray.UpdateTooltip("", "", false);
-            _miniPlayer?.UpdateTrack(null);
             return;
         }
 
@@ -451,10 +503,10 @@ public partial class MainWindow : Window
         RepeatBtn.Opacity = string.IsNullOrEmpty(info.RepeatMode) || info.RepeatMode == "None" ? 0.45 : 1.0;
         RepeatBtn.ToolTip = "Повтор: " + (info.RepeatMode ?? "None");
 
-        SetProgress(info.ProgressPercent, info.PositionText, info.DurationText);
+        SyncLocalProgressClock(info);
+        ApplyClockToUi();
         FooterStatus.Text = "Обновлено " + DateTime.Now.ToString("HH:mm:ss");
         _tray.UpdateTooltip(info.Title, info.Artist, info.IsPlaying);
-        _miniPlayer?.UpdateTrack(info);
     }
 
     private void InitializeVisualizer()
@@ -509,10 +561,10 @@ public partial class MainWindow : Window
 
     private void SetProgress(double percent, string pos, string dur)
     {
-        percent = Math.Clamp(percent, 0, 100);
         PositionText.Text = pos;
         DurationText.Text = dur;
-        if (!_isSeeking) ProgressSlider.Value = percent;
+        if (!_isSeeking)
+            ProgressSlider.Value = Math.Clamp(percent, 0, 100);
         UpdateProgressWidths();
     }
 
@@ -523,14 +575,153 @@ public partial class MainWindow : Window
             ProgressFill.Width = ProgressSlider.ActualWidth * (percent / 100.0);
     }
 
-    private void AnimateTrackChange()
+    private static string FormatClock(TimeSpan t)
     {
-        try
+        if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        if (t.TotalHours >= 1)
+            return $"{(int)t.TotalHours}:{t.Minutes:D2}:{t.Seconds:D2}";
+        return $"{(int)t.TotalMinutes}:{t.Seconds:D2}";
+    }
+
+    private void SyncLocalProgressClock(TrackInfo? info)
+    {
+        if (info is null)
         {
-            if (Resources["TrackFadeIn"] is System.Windows.Media.Animation.Storyboard sb)
-                sb.Begin();
+            _clockPlaying = false;
+            _clockPosition = TimeSpan.Zero;
+            _clockDuration = TimeSpan.Zero;
+            _clockTrackKey = "";
+            _progressClock.Stop();
+            return;
         }
-        catch { }
+
+        var key = $"{info.SourceAppId}|{info.Title}|{info.Artist}";
+        var trackChanged = key != _clockTrackKey;
+
+        if (info.Duration > TimeSpan.Zero)
+            _clockDuration = info.Duration;
+
+        if (trackChanged)
+        {
+            _clockTrackKey = key;
+            // Start from session position if available, otherwise zero.
+            _clockPosition = info.Position > TimeSpan.Zero ? info.Position : TimeSpan.Zero;
+            _clockSyncedUtc = DateTime.UtcNow;
+            _clockPlaying = info.IsPlaying;
+            if (_clockPlaying) _progressClock.Start();
+            else _progressClock.Stop();
+            ApplyClockToUi();
+            return;
+        }
+
+        // --- same track ---
+        var predicted = CurrentClockPosition();
+        var reported = info.Position;
+
+        if (info.IsPlaying)
+        {
+            // While playing the local clock is authoritative and ONLY moves forward.
+            // GSMTC for Yandex often lags by 1–5s; never snap backward to it.
+            if (reported > TimeSpan.Zero)
+            {
+                var ahead = (reported - predicted).TotalSeconds;
+                // User seeked forward (or session jumped ahead significantly).
+                if (ahead >= 2.0)
+                {
+                    _clockPosition = reported;
+                    _clockSyncedUtc = DateTime.UtcNow;
+                }
+                // Hard rewind / restart only (e.g. scrubbed far back or track looped).
+                else if (ahead <= -15.0)
+                {
+                    _clockPosition = reported;
+                    _clockSyncedUtc = DateTime.UtcNow;
+                }
+                // else: ignore lagging GSMTC completely
+            }
+
+            _clockPlaying = true;
+            if (!_progressClock.IsEnabled)
+                _progressClock.Start();
+            // Do not ApplyClockToUi here every poll — timer drives smooth motion.
+            return;
+        }
+
+        // Paused / stopped: freeze, take the max so we don't lose local progress.
+        if (_clockPlaying)
+        {
+            var frozen = predicted;
+            if (reported > frozen)
+                frozen = reported;
+            if (_clockDuration > TimeSpan.Zero && frozen > _clockDuration)
+                frozen = _clockDuration;
+            _clockPosition = frozen < TimeSpan.Zero ? TimeSpan.Zero : frozen;
+            _clockSyncedUtc = DateTime.UtcNow;
+        }
+        else if (reported > _clockPosition)
+        {
+            _clockPosition = reported;
+            _clockSyncedUtc = DateTime.UtcNow;
+        }
+
+        _clockPlaying = false;
+        _progressClock.Stop();
+        ApplyClockToUi();
+    }
+
+    private TimeSpan CurrentClockPosition()
+    {
+        var pos = _clockPlaying
+            ? _clockPosition + (DateTime.UtcNow - _clockSyncedUtc)
+            : _clockPosition;
+        if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
+        if (_clockDuration > TimeSpan.Zero && pos > _clockDuration)
+            pos = _clockDuration;
+        return pos;
+    }
+
+    private void TickLocalProgress()
+    {
+        if (_isSeeking) return;
+        if (!_clockPlaying)
+        {
+            _progressClock.Stop();
+            return;
+        }
+
+        var pos = CurrentClockPosition();
+        // Commit forward motion into the base occasionally so long tracks stay accurate.
+        if ((DateTime.UtcNow - _clockSyncedUtc).TotalSeconds >= 5)
+        {
+            _clockPosition = pos;
+            _clockSyncedUtc = DateTime.UtcNow;
+        }
+
+        ApplyPositionToUi(pos);
+    }
+
+    private void ApplyClockToUi()
+    {
+        ApplyPositionToUi(CurrentClockPosition());
+    }
+
+    private void ApplyPositionToUi(TimeSpan pos)
+    {
+        if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
+        if (_clockDuration > TimeSpan.Zero && pos > _clockDuration)
+            pos = _clockDuration;
+
+        var percent = _clockDuration.TotalSeconds > 0
+            ? Math.Clamp(pos.TotalSeconds / _clockDuration.TotalSeconds * 100.0, 0, 100)
+            : 0;
+
+        PositionText.Text = FormatClock(pos);
+        DurationText.Text = _clockDuration > TimeSpan.Zero ? FormatClock(_clockDuration) : "--:--";
+        if (!_isSeeking)
+        {
+            ProgressSlider.Value = percent;
+            UpdateProgressWidths();
+        }
     }
 
     private void ProgressSlider_BeginSeek(object sender, MouseButtonEventArgs e) => _isSeeking = true;
@@ -563,28 +754,6 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private async void MiniPlayer_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            _miniPlayer ??= new MiniPlayerWindow(
-                _media.PreviousAsync, _media.TogglePlayPauseAsync, _media.NextAsync,
-                () => MiniPlayerBtn.Content = "Мини-плеер");
-            var current = await _media.GetCurrentTrackAsync();
-            _miniPlayer.UpdateTrack(current);
-            if (!_miniPlayer.IsVisible)
-            {
-                _miniPlayer.Show();
-                MiniPlayerBtn.Content = "Скрыть мини-плеер";
-            }
-            else
-            {
-                _miniPlayer.HideAndSave();
-                MiniPlayerBtn.Content = "Мини-плеер";
-            }
-        }
-        catch (Exception ex) { FooterStatus.Text = "Не удалось открыть мини-плеер: " + ex.Message; }
-    }
 
     private void NavPlayer_Click(object sender, RoutedEventArgs e) => ShowPlayerView();
 
@@ -926,9 +1095,6 @@ public partial class MainWindow : Window
             catch (Exception ex) { LogService.Warn("Could not close active listening session: " + ex.Message); }
             _activeSessionId = 0;
         }
-
-        try { _miniPlayer?.CloseFromOwner(); } catch { }
-        _miniPlayer = null;
         try { _media.MediaChanged -= OnMediaChanged; } catch { }
         try { _hotkeys.Dispose(); } catch { }
         try { _media.Dispose(); } catch { }
